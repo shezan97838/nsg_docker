@@ -17,6 +17,9 @@ public interface IDigitalLibraryAdminService
 
     Task<Result<DigitalLibraryAdminDto>> GetByIdAsync(long id, CancellationToken cancellationToken);
 
+    /// <summary>Opens the file of any record (active or inactive) for admin preview and download. Inactive records are still accessible to administrators.</summary>
+    Task<Result<DigitalLibraryDownload>> OpenFileAsync(long id, CancellationToken cancellationToken);
+
     /// <summary>Validates and stores the file, then inserts an active record.</summary>
     Task<Result<DigitalLibraryAdminDto>> CreateAsync(DigitalLibraryCreateRequest request, CancellationToken cancellationToken);
 
@@ -82,6 +85,37 @@ public class DigitalLibraryAdminService : IDigitalLibraryAdminService
         return item == null
             ? Result.Failure<DigitalLibraryAdminDto>(ApiErrorCodes.NotFound, DigitalLibraryRules.NotFoundMessage)
             : Result.Success(item.ToAdminDto());
+    }
+
+    public async Task<Result<DigitalLibraryDownload>> OpenFileAsync(long id, CancellationToken cancellationToken)
+    {
+        if (!_currentUser.TryGetAdminActor(out _))
+            return Result.Failure<DigitalLibraryDownload>(ApiErrorCodes.Unauthorized, UnauthorizedMessage);
+        if (id < 1)
+            return Result.Failure<DigitalLibraryDownload>(ApiErrorCodes.ValidationFailed, "id must be 1 or greater.");
+
+        DigitalLibraryItem? item = await _repository.GetByIdAsync(id, cancellationToken);
+        if (item == null)
+            return Result.Failure<DigitalLibraryDownload>(ApiErrorCodes.NotFound, DigitalLibraryRules.NotFoundMessage);
+
+        Stream? stream;
+        try
+        {
+            stream = _storage.OpenRead(item.FilePath);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException)
+        {
+            _logger.LogError(ex, "Digital Library record {RecordId} could not be opened", id);
+            stream = null;
+        }
+
+        if (stream == null)
+        {
+            _logger.LogWarning("Digital Library record {RecordId} is recorded but its file is missing", id);
+            return Result.Failure<DigitalLibraryDownload>(ApiErrorCodes.NotFound, DigitalLibraryRules.FileUnavailableMessage);
+        }
+
+        return Result.Success(new DigitalLibraryDownload(stream, DigitalLibraryRules.ContentType(item.FileType), $"digital-library-{id}.{item.FileType.ToLowerInvariant()}"));
     }
 
     public async Task<Result<DigitalLibraryAdminDto>> CreateAsync(DigitalLibraryCreateRequest request, CancellationToken cancellationToken)

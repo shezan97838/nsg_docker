@@ -43,7 +43,7 @@ public static class DigitalLibraryRules
 
     /// <summary>Relative API route that streams the file to mobile users (they call it with their bearer token).</summary>
     public static string MobileFilePath(long id) => $"/api/v1/digital-library/{id}/file";
-    public static string AdminFilePath(long id) => $"/api/v1/digital-library/{id}/file";
+    public static string AdminFilePath(long id) => $"/api/v1/admin/digital-library/{id}/file";
 
     /// <summary>The type named by the file name's extension, or null when it is not one of the accepted types.</summary>
     public static DigitalLibraryFileType? TypeFromFileName(string? fileName)

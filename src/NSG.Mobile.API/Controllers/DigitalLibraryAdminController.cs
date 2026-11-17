@@ -60,6 +60,24 @@ public class DigitalLibraryAdminController : ControllerBase
             : Problem(result);
     }
 
+    /// <summary>Streams the file (PDF, JPEG or PNG) of a record for admin preview/download. 404 when the record or file is missing.</summary>
+    [HttpGet("{id:long}/file")]
+    [Produces("application/pdf", "image/jpeg", "image/png", "application/json")]
+    [ProducesResponseType(typeof(FileStreamResult), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> GetFile(long id, CancellationToken cancellationToken)
+    {
+        Result<DigitalLibraryDownload> result = await _service.OpenFileAsync(id, cancellationToken);
+        if (!result.IsSuccess) return Problem(result);
+
+        Response.Headers.CacheControl = "private, no-store";
+        Response.Headers["X-Content-Type-Options"] = "nosniff";
+        return File(result.Data!.Content, result.Data.ContentType, result.Data.FileName, enableRangeProcessing: false);
+    }
+
     /// <summary>
     /// Uploads a document. Multipart form fields: <c>description</c> (required, at most 1000 characters), <c>isImportant</c> (optional, default false) and
     /// <c>file</c> (required: PDF, JPG, JPEG or PNG, at most 10 MB; the content must match the extension). The record is created active.
