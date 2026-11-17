@@ -57,6 +57,37 @@ public class DgMessagesController : ControllerBase
         return result.IsSuccess ? GrievanceFileResult.From(this, result.Data!) : GrievanceProblem.From(this, result);
     }
 
+    /// <summary>Every DG message, active or inactive, newest first (paged). When there are none, the answer is a single message.</summary>
+    [HttpGet("admin/dg-messages")]
+    [Authorize(Policy = DomainConstants.Policies.RequireMediaCellAdmin)]
+    [ProducesResponseType(typeof(PaginatedResponse<DgMessageDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiMessageResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    public async Task<IActionResult> GetAll([FromQuery] int pageNumber = 1, [FromQuery] int pageSize = 20, CancellationToken cancellationToken = default)
+    {
+        PaginationRequest paging = new() { PageNumber = pageNumber, PageSize = pageSize };
+        Result<PaginatedResponse<DgMessageDto>> result = await _service.GetAllAsync(paging.PageNumber, paging.PageSize, cancellationToken);
+        if (!result.IsSuccess) return GrievanceProblem.From(this, result);
+
+        return result.Data!.TotalCount == 0 ? Ok(new ApiMessageResponse(DgMessageLimits.NoneFoundMessage)) : Ok(result.Data);
+    }
+
+    /// <summary>The image of any DG message (active or inactive) for the Media Cell admin to preview, streamed like the mobile image.</summary>
+    [HttpGet("admin/dg-messages/{id:int}/image")]
+    [Authorize(Policy = DomainConstants.Policies.RequireMediaCellAdmin)]
+    [Produces("image/jpeg", "image/png", "application/json")]
+    [ProducesResponseType(typeof(FileStreamResult), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status503ServiceUnavailable)]
+    public async Task<IActionResult> GetAdminImage(int id, CancellationToken cancellationToken)
+    {
+        Result<GrievanceDocumentContent> result = await _service.OpenAdminImageAsync(id, cancellationToken);
+        return result.IsSuccess ? GrievanceFileResult.From(this, result.Data!) : GrievanceProblem.From(this, result);
+    }
+
     /// <summary>
     /// Create a DG message. Multipart form fields <c>dgName</c>, <c>designation</c>, <c>message</c> (paragraphs allowed, up to 5000 characters),
     /// optional <c>isActive</c> (default true) and an optional <c>image</c> (JPEG or PNG, at most 5 MB). The image goes to private storage and only its key is saved.

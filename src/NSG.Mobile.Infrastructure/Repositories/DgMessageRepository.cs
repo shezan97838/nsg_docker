@@ -32,6 +32,20 @@ public class DgMessageRepository : IDgMessageRepository
     public async Task<DgMessage?> GetActiveByIdAsync(int id, CancellationToken cancellationToken = default)
         => await _context.DgMessages.AsNoTracking().FirstOrDefaultAsync(m => m.Id == id && m.IsActive && !m.IsDeleted, cancellationToken);
 
+    public async Task<(IReadOnlyList<DgMessage> Items, int TotalCount)> GetAllPagedAsync(int pageNumber, int pageSize, CancellationToken cancellationToken = default)
+    {
+        IQueryable<DgMessage> query = _context.DgMessages.AsNoTracking().Where(m => !m.IsDeleted);
+        int total = await query.CountAsync(cancellationToken);
+        List<DgMessage> items = await query
+            .OrderByDescending(m => m.CreatedAtIst).ThenByDescending(m => m.Id)
+            .Skip((pageNumber - 1) * pageSize).Take(pageSize)
+            .ToListAsync(cancellationToken);
+        return (items, total);
+    }
+
+    public async Task<DgMessage?> GetByIdAsync(int id, CancellationToken cancellationToken = default)
+        => await _context.DgMessages.AsNoTracking().FirstOrDefaultAsync(m => m.Id == id && !m.IsDeleted, cancellationToken);
+
     public async Task<DgMessageUpdateResult> UpdateAsync(int id, string dgName, string designation, string message, string? messageHindi, bool isActive, string? newImageKey,
         long? updatedBy, DateTime nowIst, CancellationToken cancellationToken = default)
     {

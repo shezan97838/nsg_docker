@@ -52,6 +52,15 @@ internal sealed class DgFakeRepository : IDgMessageRepository
     public Task<DgMessage?> GetActiveByIdAsync(int id, CancellationToken cancellationToken = default)
         => Task.FromResult(Rows.FirstOrDefault(m => m.Id == id && m.IsActive && !m.IsDeleted));
 
+    public Task<(IReadOnlyList<DgMessage> Items, int TotalCount)> GetAllPagedAsync(int pageNumber, int pageSize, CancellationToken cancellationToken = default)
+    {
+        List<DgMessage> all = Rows.Where(m => !m.IsDeleted).OrderByDescending(m => m.CreatedAtIst).ThenByDescending(m => m.Id).ToList();
+        return Task.FromResult(((IReadOnlyList<DgMessage>)all.Skip((pageNumber - 1) * pageSize).Take(pageSize).ToList(), all.Count));
+    }
+
+    public Task<DgMessage?> GetByIdAsync(int id, CancellationToken cancellationToken = default)
+        => Task.FromResult(Rows.FirstOrDefault(m => m.Id == id && !m.IsDeleted));
+
     public Task<DgMessageUpdateResult> UpdateAsync(int id, string dgName, string designation, string message, string? messageHindi, bool isActive, string? newImageKey,
         long? updatedBy, DateTime nowIst, CancellationToken cancellationToken = default)
     {
@@ -432,6 +441,11 @@ public class DgMessageTests
             Assert.Equal(DomainConstants.Policies.RequireMobileProfile, Action(name).GetCustomAttribute<AuthorizeAttribute>()!.Policy);
             Assert.Null(Action(name).GetCustomAttribute<AllowAnonymousAttribute>());
         }
+        foreach (string name in new[] { nameof(DgMessagesController.GetAll), nameof(DgMessagesController.GetAdminImage) })
+        {
+            Assert.Equal(DomainConstants.Policies.RequireMediaCellAdmin, Action(name).GetCustomAttribute<AuthorizeAttribute>()!.Policy);
+            Assert.Null(Action(name).GetCustomAttribute<AllowAnonymousAttribute>());
+        }
     }
 
     // ── Hindi message (unit tests with the in-memory repository; the MySQL round trip is in DgMessageHindiDatabaseTests) ──
@@ -523,7 +537,8 @@ public class DgMessageTests
 
         Assert.Equal(new[]
         {
-            "DELETE admin/dg-messages/{id:int}", "GET dg-messages", "GET dg-messages/{id:int}/image",
+            "DELETE admin/dg-messages/{id:int}", "GET admin/dg-messages", "GET admin/dg-messages/{id:int}/image",
+            "GET dg-messages", "GET dg-messages/{id:int}/image",
             "POST admin/dg-messages", "PUT admin/dg-messages/{id:int}"
         }, routes);
     }
@@ -551,5 +566,65 @@ public class DgMessageTests
     {
         string[] fields = typeof(DgMessageForm).GetProperties().Select(p => p.Name).OrderBy(n => n).ToArray();
         Assert.Equal(new[] { "Designation", "DgName", "Image", "IsActive", "Message", "MessageHindi" }, fields);
+    }
+
+    [Fact]
+    public async Task Admin_GetAll_returns_both_active_and_inactive_records_ordered_newest_first_and_excludes_deleted()
+    {
+        Kit kit = new();
+        DgMessagesController controller = new(kit.Service) { ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() } };
+
+        DgMessage m1 = kit.Repo.Seed("Active One", active: true, deleted: false, createdAtIst: new DateTime(2026, 1, 1));
+        DgMessage m2 = kit.Repo.Seed("Inactive Two", active: false, deleted: false, createdAtIst: new DateTime(2026, 2, 1));
+        m2.MessageHindi = Hindi;
+        DgMessage m3 = kit.Repo.Seed("Deleted Three", active: true, deleted: true, createdAtIst: new DateTime(2026, 3, 1));
+
+        IActionResult result = await controller.GetAll(1, 20, default);
+        OkObjectResult ok = Assert.IsType<OkObjectResult>(result);
+        PaginatedResponse<DgMessageDto> page = Assert.IsType<PaginatedResponse<DgMessageDto>>(ok.Value);
+
+        Assert.Equal(2, page.TotalCount);
+        Assert.Equal(2, page.Items.Count);
+        // Newest first: m2 (Feb 2026) then m1 (Jan 2026)
+        Assert.Equal("Inactive Two", page.Items[0].DgName);
+        Assert.False(page.Items[0].IsActive);
+        Assert.Equal(Hindi, page.Items[0].MessageHindi);
+        Assert.Equal("Active One", page.Items[1].DgName);
+        Assert.True(page.Items[1].IsActive);
+
+        // Mobile GetActive still only returns active, non-deleted
+        IActionResult mobileResult = await controller.GetActive(1, 20, default);
+        PaginatedResponse<DgMessageDto> mobilePage = Assert.IsType<PaginatedResponse<DgMessageDto>>(Assert.IsType<OkObjectResult>(mobileResult).Value);
+        Assert.Equal(1, mobilePage.TotalCount);
+        Assert.Equal("Active One", mobilePage.Items.Single().DgName);
+    }
+
+    [Fact]
+    public async Task Admin_GetAdminImage_streams_image_for_inactive_message_and_returns_404_when_missing_or_imageless()
+    {
+        Kit kit = new();
+        DgMessagesController controller = new(kit.Service) { ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() } };
+
+        // Inactive message with an image
+        string key = await kit.Storage.StoreAsync(new MemoryStream(new byte[] { 0xFF, 0xD8, 0xFF, 0xE0 }), "test.jpg", "image/jpeg", DgMessageLimits.StorageCategory, default);
+        DgMessage inactive = kit.Repo.Seed("Inactive With Image", active: false, deleted: false, key: key);
+
+        IActionResult imageResult = await controller.GetAdminImage(inactive.Id, default);
+        FileStreamResult file = Assert.IsType<FileStreamResult>(imageResult);
+        Assert.Equal("image/jpeg", file.ContentType);
+
+        // Mobile endpoint rejects inactive message with 404
+        IActionResult mobileImageResult = await controller.GetImage(inactive.Id, default);
+        ObjectResult notFound = Assert.IsType<ObjectResult>(mobileImageResult);
+        Assert.Equal(404, notFound.StatusCode);
+
+        // Imageless message returns 404
+        DgMessage noImage = kit.Repo.Seed("No Image", active: true, deleted: false, key: null);
+        IActionResult noImgResult = await controller.GetAdminImage(noImage.Id, default);
+        Assert.Equal(404, Assert.IsType<ObjectResult>(noImgResult).StatusCode);
+
+        // Non-existent message returns 404
+        IActionResult missingResult = await controller.GetAdminImage(9999, default);
+        Assert.Equal(404, Assert.IsType<ObjectResult>(missingResult).StatusCode);
     }
 }

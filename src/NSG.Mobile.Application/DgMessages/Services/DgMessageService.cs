@@ -21,8 +21,14 @@ public interface IDgMessageService
 {
     Task<Result<PaginatedResponse<DgMessageDto>>> GetActiveAsync(int pageNumber, int pageSize, CancellationToken cancellationToken);
 
+    /// <summary>Every non-deleted message, active or inactive, newest first (for Media Cell admins).</summary>
+    Task<Result<PaginatedResponse<DgMessageDto>>> GetAllAsync(int pageNumber, int pageSize, CancellationToken cancellationToken);
+
     /// <summary>Opens the private image of an active, non-deleted message for streaming.</summary>
     Task<Result<GrievanceDocumentContent>> OpenImageAsync(int id, CancellationToken cancellationToken);
+
+    /// <summary>Opens the private image of any non-deleted message for the Media Cell admin (preview).</summary>
+    Task<Result<GrievanceDocumentContent>> OpenAdminImageAsync(int id, CancellationToken cancellationToken);
 
     Task<Result<ApiResult<DgMessageDto>>> CreateAsync(SaveDgMessageRequestDto request, DgImageUpload? image, CancellationToken cancellationToken);
 
@@ -64,9 +70,20 @@ public class DgMessageService : IDgMessageService
         return Result.Success(new PaginatedResponse<DgMessageDto>(items.Select(m => m.ToDto()).ToList(), total, pageNumber, pageSize));
     }
 
-    public async Task<Result<GrievanceDocumentContent>> OpenImageAsync(int id, CancellationToken cancellationToken)
+    public async Task<Result<PaginatedResponse<DgMessageDto>>> GetAllAsync(int pageNumber, int pageSize, CancellationToken cancellationToken)
     {
-        DgMessage? message = await _repository.GetActiveByIdAsync(id, cancellationToken);
+        (IReadOnlyList<DgMessage> items, int total) = await _repository.GetAllPagedAsync(pageNumber, pageSize, cancellationToken);
+        return Result.Success(new PaginatedResponse<DgMessageDto>(items.Select(m => m.ToDto()).ToList(), total, pageNumber, pageSize));
+    }
+
+    public async Task<Result<GrievanceDocumentContent>> OpenImageAsync(int id, CancellationToken cancellationToken)
+        => await OpenImageAsync(await _repository.GetActiveByIdAsync(id, cancellationToken), id, cancellationToken);
+
+    public async Task<Result<GrievanceDocumentContent>> OpenAdminImageAsync(int id, CancellationToken cancellationToken)
+        => await OpenImageAsync(await _repository.GetByIdAsync(id, cancellationToken), id, cancellationToken);
+
+    private async Task<Result<GrievanceDocumentContent>> OpenImageAsync(DgMessage? message, int id, CancellationToken cancellationToken)
+    {
         if (message == null)
             return Result.Failure<GrievanceDocumentContent>(ApiErrorCodes.NotFound, DgMessageLimits.NotFoundMessage);
         if (string.IsNullOrEmpty(message.ImageStorageKey))

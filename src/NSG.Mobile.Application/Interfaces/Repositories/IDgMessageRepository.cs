@@ -20,6 +20,12 @@ public interface IDgMessageRepository
     /// <summary>One active, non-deleted message; null otherwise.</summary>
     Task<DgMessage?> GetActiveByIdAsync(int id, CancellationToken cancellationToken = default);
 
+    /// <summary>Every non-deleted message, active or not, newest first.</summary>
+    Task<(IReadOnlyList<DgMessage> Items, int TotalCount)> GetAllPagedAsync(int pageNumber, int pageSize, CancellationToken cancellationToken = default);
+
+    /// <summary>One non-deleted message, active or not; null when not found or deleted.</summary>
+    Task<DgMessage?> GetByIdAsync(int id, CancellationToken cancellationToken = default);
+
     /// <summary>
     /// Replaces name, designation, message and active flag of a non-deleted message and stamps the updater. The image key is replaced only when
     /// <paramref name="newImageKey"/> is not null; null keeps the existing image.
