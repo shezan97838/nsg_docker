@@ -30,11 +30,6 @@ public static class PisFieldRules
         => rule.Must(v => v is null || IsExact(v, DomainConstants.PisFormats.AadhaarPattern))
             .WithMessage("{PropertyName} must be exactly 12 digits.");
 
-    /// <summary>Optional value; when present, a PRAN in the provisional format.</summary>
-    public static IRuleBuilderOptions<T, string?> MustBePran<T>(this IRuleBuilder<T, string?> rule)
-        => rule.Must(v => v is null || IsExact(v, DomainConstants.PisFormats.PranPattern))
-            .WithMessage("{PropertyName} must be exactly 12 digits.");
-
     /// <summary>Optional value; when present, digits only with a length of 9 to 18.</summary>
     public static IRuleBuilderOptions<T, string?> MustBeSalaryAccountNumber<T>(this IRuleBuilder<T, string?> rule)
         => rule.Must(v => v is null || IsExact(v, DomainConstants.PisFormats.SalaryAccountPattern))

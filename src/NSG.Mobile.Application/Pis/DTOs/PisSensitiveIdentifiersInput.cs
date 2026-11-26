@@ -12,7 +12,7 @@ public class PisSensitiveIdentifiersInput
     /// <summary>PAN: format AAAAA9999A; case-insensitive on input, stored upper-case.</summary>
     public string? PanNumber { get; set; }
 
-    /// <summary>PRAN (provisional format, see OQ-024).</summary>
+    /// <summary>PRAN: no format restriction; defaults to "0" when missing or 0.</summary>
     public string? PranNumber { get; set; }
 
     /// <summary>Salary account number: digits only, not a fixed length (provisional range, see OQ-024).</summary>

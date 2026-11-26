@@ -281,7 +281,6 @@ public class UsersPisApiTests : IAsyncLifetime
         { "pan wrong format", "panNumber", "AGIP3625FF" },
         { "aadhaar eleven digits", "aadhaarNumber", "12354678953" },
         { "aadhaar with letters", "aadhaarNumber", "12354678953A" },
-        { "pran wrong length", "pranNumber", "3216549873" },
         { "salary account too short", "salaryAccountNumber", "12345678" },
         { "salary account non digits", "salaryAccountNumber", "3092-7989-329" },
         { "category sent as a number", "category", 99 },

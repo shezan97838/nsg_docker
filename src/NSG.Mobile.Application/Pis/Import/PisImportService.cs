@@ -286,7 +286,7 @@ public class PisImportService : IPisImportService
         UserPis values = row.Values;
         values.AadhaarNumberEncrypted = Encrypt(row.Sensitive.AadhaarNumber);
         values.PanNumberEncrypted = Encrypt(PisNormalizer.Pan(row.Sensitive.PanNumber));
-        values.PranNumberEncrypted = Encrypt(row.Sensitive.PranNumber);
+        values.PranNumberEncrypted = Encrypt(PisNormalizer.Pran(row.Sensitive.PranNumber));
         values.SalaryAccountNumberEncrypted = Encrypt(PisNormalizer.SalaryAccountNumber(row.Sensitive.SalaryAccountNumber));
 
         // Ownership is set by the server only: the new record belongs to the authenticated admin; an update never carries a value for it.

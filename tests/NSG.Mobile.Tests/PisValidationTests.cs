@@ -138,11 +138,28 @@ public class PisValidationTests
 
     [Theory]
     [InlineData("321654987321", true)]
-    [InlineData("32165498732", false)]
-    [InlineData("32165498732X", false)]
-    [InlineData("", false)]
-    public void Pran_follows_the_provisional_twelve_digit_format(string value, bool valid)
+    [InlineData("32165498732", true)]
+    [InlineData("123", true)]
+    [InlineData("3216549873210099", true)]
+    [InlineData("32165498732X", true)]
+    [InlineData("0", true)]
+    [InlineData("", true)]
+    [InlineData("   ", true)]
+    [InlineData(null, true)]
+    public void Pran_has_no_format_or_length_restriction(string? value, bool valid)
         => Assert.Equal(valid, SensitiveValidator.Validate(new PisSensitiveIdentifiersInput { PranNumber = value }).IsValid);
+
+    [Theory]
+    [InlineData(null, "0")]
+    [InlineData("", "0")]
+    [InlineData("   ", "0")]
+    [InlineData("0", "0")]
+    [InlineData(" 0 ", "0")]
+    [InlineData("321654987321", "321654987321")]
+    [InlineData("12345", "12345")]
+    [InlineData("1234567890123456", "1234567890123456")]
+    public void Pran_normalizer_defaults_missing_blank_whitespace_or_zero_to_zero(string? value, string expected)
+        => Assert.Equal(expected, PisNormalizer.Pran(value));
 
     [Theory]
     [InlineData("30927989329", true)]               // 11 digits (workbook sample)
@@ -165,12 +182,12 @@ public class PisValidationTests
     {
         PisSensitiveIdentifiersInput input = new()
         {
-            AadhaarNumber = "SECRET-AADHAAR-1", PanNumber = "SECRET-PAN-2", PranNumber = "SECRET-PRAN-3", SalaryAccountNumber = "SECRET-ACCT-4"
+            AadhaarNumber = "SECRET-AADHAAR-1", PanNumber = "SECRET-PAN-2", SalaryAccountNumber = "SECRET-ACCT-4"
         };
 
         ValidationResult result = SensitiveValidator.Validate(input);
 
-        Assert.Equal(4, result.Errors.Count);
+        Assert.Equal(3, result.Errors.Count);
         Assert.All(result.Errors, e => Assert.DoesNotContain("SECRET", e.ErrorMessage));
     }
 

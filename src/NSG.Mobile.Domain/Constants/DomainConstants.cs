@@ -100,11 +100,6 @@ public static class DomainConstants
         /// <summary>Aadhaar: exactly twelve digits, kept as text.</summary>
         public const string AadhaarPattern = @"^[0-9]{12}$";
 
-        /// <summary>
-        /// PRAN: digits only, twelve long. PROVISIONAL — no client-approved format exists yet (see OQ-024);
-        /// it matches the NPS PRAN length and the workbook sample.
-        /// </summary>
-        public const string PranPattern = @"^[0-9]{12}$";
 
         /// <summary>
         /// Salary account number: digits only, 9-18 long (not a fixed length). PROVISIONAL — no client-approved

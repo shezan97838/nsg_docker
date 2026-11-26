@@ -254,12 +254,13 @@ public class PisImportTests
 
     private sealed class Kit
     {
+        public PisFakeEncryption Encryption { get; } = new();
         public PisImportFakeRepository Repo { get; } = new();
         public FakeAudit Audit { get; } = new();
         public FakeCurrentUser User { get; } = new() { AdminProfileId = AdminA };
         public PisImportService Service { get; }
 
-        public Kit() => Service = new PisImportService(Repo, new PisFakeEncryption(), Audit, User, NullLogger<PisImportService>.Instance);
+        public Kit() => Service = new PisImportService(Repo, Encryption, Audit, User, NullLogger<PisImportService>.Instance);
 
         public Task<Result<PisUploadResultDto>> Upload(byte[] bytes, PisUploadType type, string name = "pis.xlsx")
             => Service.UploadAsync(new PisUploadFile(new MemoryStream(bytes), name, bytes.Length), type, CancellationToken.None);
@@ -351,7 +352,8 @@ public class PisImportTests
         UserPis p = kit.Repo.People.Single();
         Assert.Equal("OLD", p.ServiceNumber);
         Assert.Equal(new DateOnly(1980, 1, 1), p.DateOfBirth);
-        Assert.Equal(("enc:pan", "enc:pran", "enc:salary"), (p.PanNumberEncrypted, p.PranNumberEncrypted, p.SalaryAccountNumberEncrypted));
+        Assert.Equal(("enc:pan", "enc:salary"), (p.PanNumberEncrypted, p.SalaryAccountNumberEncrypted));
+        Assert.Equal("enc:MA==", p.PranNumberEncrypted); // Unavailable uploaded PRAN defaults to "0" and does not preserve previous
         Assert.Equal("New Name", p.FullName);    // non-blank cells still update
         Assert.Equal("999900001111", new PisFakeEncryption().Decrypt(p.AadhaarNumberEncrypted!));
     }
@@ -390,11 +392,11 @@ public class PisImportTests
     }
 
     [Fact]
-    public void Exactly_seven_fields_are_optional_and_thirtyfive_are_mandatory()
+    public void Exactly_eight_fields_are_optional_and_thirtyfour_are_mandatory()
     {
         Assert.Equal(42, PisImportFields.All.Count);
-        Assert.Equal(7, PisImportFields.All.Count(f => !PisImportFields.IsMandatory(f)));
-        Assert.Equal(35, PisImportFields.All.Count(PisImportFields.IsMandatory));
+        Assert.Equal(8, PisImportFields.All.Count(f => !PisImportFields.IsMandatory(f)));
+        Assert.Equal(34, PisImportFields.All.Count(PisImportFields.IsMandatory));
         Assert.Equal(PisImportFields.OptionalNames.Order(), PisImportFields.All.Where(f => !PisImportFields.IsMandatory(f)).Select(f => f.Name).Order());
     }
 
@@ -411,7 +413,7 @@ public class PisImportTests
         Assert.Empty(kit.Repo.People);
         string[] expected = PisImportFields.All.Where(f => PisImportFields.IsMandatory(f) && f.Name != "NsgNumber").Select(f => f.ReportName).Order().ToArray();
         Assert.Equal(expected, result.Errors.Select(e => e.Field!).Order().ToArray());
-        Assert.Equal(34, result.Errors.Count);
+        Assert.Equal(33, result.Errors.Count);
         Assert.All(result.Errors, e => Assert.Equal((4, "N1", "failed", "REQUIRED_FIELD_MISSING"), (e.RowNumber, e.NsgNumber, e.Status, e.ConflictType)));
         Assert.DoesNotContain(result.Errors, e => PisImportFields.OptionalNames.Contains(char.ToUpperInvariant(e.Field![0]) + e.Field[1..]));
     }
@@ -422,7 +424,6 @@ public class PisImportTests
     [InlineData(10, "dateOfRepatriation")]
     [InlineData(PisXlsx.Aadhaar, "aadhaarNumber")]
     [InlineData(PisXlsx.Pan, "panNumber")]
-    [InlineData(19, "pranNumber")]
     [InlineData(PisXlsx.SalaryAccount, "salaryAccountNumber")]
     [InlineData(PisXlsx.Mobile, "mobileNumber")]
     [InlineData(25, "earnedLeaveDue")]
@@ -472,16 +473,66 @@ public class PisImportTests
         Kit kit = new();
         UserPis seeded = kit.Seed("N1", "9811111101");
         seeded.PanNumberEncrypted = "enc:pan";
-        seeded.PranNumberEncrypted = "enc:pran";
         seeded.SalaryAccountNumberEncrypted = "enc:salary";
         object?[] row = PisXlsx.Person("N1", "9811111101");
-        row[PisXlsx.Mobile] = null; row[PisXlsx.Pan] = null; row[19] = null; row[PisXlsx.SalaryAccount] = null;
+        row[PisXlsx.Mobile] = null; row[PisXlsx.Pan] = null; row[PisXlsx.SalaryAccount] = null;
 
         PisUploadResultDto result = await Ok(kit, PisXlsx.Build(new[] { row }), PisUploadType.UpdateOnly);
 
         Assert.Equal((1, 0), (result.Updated, result.Errors.Count));
         UserPis p = kit.Repo.People.Single();
-        Assert.Equal(("9811111101", "enc:pan", "enc:pran", "enc:salary"), (p.MobileNumber, p.PanNumberEncrypted, p.PranNumberEncrypted, p.SalaryAccountNumberEncrypted));
+        Assert.Equal(("9811111101", "enc:pan", "enc:salary"), (p.MobileNumber, p.PanNumberEncrypted, p.SalaryAccountNumberEncrypted));
+    }
+
+    // ── PRAN Excel Upload Tests ──
+
+    [Theory]
+    [InlineData("123456789012", "123456789012")]        // Valid 12-digit PRAN
+    [InlineData("12345", "12345")]                      // Fewer than 12 digits
+    [InlineData("123456789012345", "123456789012345")]    // More than 12 digits
+    [InlineData(null, "0")]                             // NULL PRAN
+    [InlineData("", "0")]                               // Blank PRAN
+    [InlineData("   ", "0")]                            // Whitespace PRAN
+    [InlineData("0", "0")]                              // PRAN = 0
+    public async Task New_record_upload_accepts_pran_and_defaults_missing_blank_or_zero_to_zero(object? pranCell, string expectedPlain)
+    {
+        Kit kit = new();
+        object?[] row = PisXlsx.Person("N1", "9811111101");
+        row[19] = pranCell;
+
+        PisUploadResultDto result = await Ok(kit, PisXlsx.Build(new[] { row }), PisUploadType.Upsert);
+
+        Assert.Equal(1, result.Inserted);
+        Assert.Equal(0, result.Failed);
+        Assert.Empty(result.Errors);
+        UserPis p = Assert.Single(kit.Repo.People);
+        Assert.Equal(kit.Encryption.Encrypt(expectedPlain), p.PranNumberEncrypted);
+    }
+
+    [Theory]
+    [InlineData("999888777666", "999888777666")]        // Valid 12-digit PRAN
+    [InlineData("98765", "98765")]                      // Fewer than 12 digits
+    [InlineData("999888777666555", "999888777666555")]    // More than 12 digits
+    [InlineData(null, "0")]                             // NULL PRAN (unavailable uploaded PRAN results in 0, does not preserve)
+    [InlineData("", "0")]                               // Blank PRAN
+    [InlineData("   ", "0")]                            // Whitespace PRAN
+    [InlineData("0", "0")]                              // PRAN = 0
+    public async Task Existing_record_update_upload_replaces_pran_and_defaults_unavailable_or_zero_to_zero(object? pranCell, string expectedPlain)
+    {
+        Kit kit = new();
+        UserPis seeded = kit.Seed("N1", "9811111101");
+        seeded.PranNumberEncrypted = kit.Encryption.Encrypt("previous-pran");
+
+        object?[] row = PisXlsx.Person("N1", "9811111101");
+        row[19] = pranCell;
+
+        PisUploadResultDto result = await Ok(kit, PisXlsx.Build(new[] { row }), PisUploadType.UpdateOnly);
+
+        Assert.Equal(1, result.Updated);
+        Assert.Equal(0, result.Failed);
+        Assert.Empty(result.Errors);
+        UserPis p = Assert.Single(kit.Repo.People);
+        Assert.Equal(kit.Encryption.Encrypt(expectedPlain), p.PranNumberEncrypted);
     }
 
     [Fact]

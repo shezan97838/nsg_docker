@@ -78,11 +78,11 @@ public static class PisImportFields
         new("NumberOfChildren", "NO OF CHILDREN", PisFieldKind.Text),
     };
 
-    /// <summary>The only optional fields; the other 35 are mandatory (a blank is acceptable on update only if the stored record already has a value).</summary>
+    /// <summary>The optional fields; the other fields are mandatory (a blank is acceptable on update only if the stored record already has a value).</summary>
     public static readonly IReadOnlySet<string> OptionalNames = new HashSet<string>
     {
         "SpouseName", "NumberOfChildren", "DateOfImmovablePropertyReturn", "HalfPayLeaveDue",
-        "PaternityLeaveAvailed", "MaternityLeaveAvailed", "ChildCareLeaveAvailed"
+        "PaternityLeaveAvailed", "MaternityLeaveAvailed", "ChildCareLeaveAvailed", "PranNumber"
     };
 
     public static bool IsMandatory(PisImportField field) => !OptionalNames.Contains(field.Name);

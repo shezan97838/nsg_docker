@@ -44,17 +44,26 @@ public class PisSensitiveRoundTripTests
     private sealed class Repo : IUserPisRepository
     {
         private readonly UserPis _row;
+        public UserPis? LastAdded { get; private set; }
         public Repo(UserPis row) => _row = row;
         public Task<UserPis?> GetByIdAsync(long id, CancellationToken ct = default) => Task.FromResult<UserPis?>(_row);
-        public Task<UserPis?> GetDetailAsync(long id, CancellationToken ct = default) => Task.FromResult<UserPis?>(_row);
+        public Task<UserPis?> GetDetailAsync(long id, CancellationToken ct = default) => Task.FromResult<UserPis?>(id == 2 ? LastAdded : _row);
         public Task<UserPis?> GetByNsgNumberAsync(string nsgNumber, CancellationToken ct = default) => throw new NotSupportedException();
         public Task<(IReadOnlyList<UserPis> Items, int TotalCount)> GetPagedAsync(int pageNumber, int pageSize, UserPisFilter filter, long assignedTo, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<PisSaveOutcome> AddAsync(UserPis entity, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<PisSaveOutcome> AddAsync(UserPis entity, CancellationToken ct = default)
+        {
+            entity.Id = 2;
+            LastAdded = entity;
+            return Task.FromResult(PisSaveOutcome.Saved);
+        }
         public Task<PisSaveOutcome> UpdateAsync(UserPis entity, long ownerAdminId, CancellationToken ct = default) => Task.FromResult(PisSaveOutcome.Saved);
     }
 
     private static UpdateUserPisRequestDto Request(string? aadhaar = null, string? pan = null, string? pran = null, string? account = null)
         => new() { ServiceNumber = "S-1", MobileNumber = "9876543210", IsActive = true, AadhaarNumber = aadhaar, PanNumber = pan, PranNumber = pran, SalaryAccountNumber = account };
+
+    private static CreateUserPisRequestDto CreateRequest(string? pran = null)
+        => new() { NsgNumber = "N-2", ServiceNumber = "S-2", MobileNumber = "9876543211", Gender = "Male", PranNumber = pran };
 
     private static ValidationResult Validate(UpdateUserPisRequestDto r) => new UpdateUserPisRequestValidator().Validate(r);
 
@@ -130,9 +139,10 @@ public class PisSensitiveRoundTripTests
     {
         ValidationResult result = Validate(Request(aadhaar, pan, pran, account));
 
-        // Blank PAN/account normalise to null (existing contract) and are accepted; Aadhaar and PRAN must still be rejected.
+        // Blank PAN/account normalise to null (existing contract) and are accepted; Aadhaar must still be rejected.
+        // PRAN has no format restriction and is not rejected.
         Assert.Contains(result.Errors, e => e.PropertyName == nameof(UpdateUserPisRequestDto.AadhaarNumber));
-        Assert.Contains(result.Errors, e => e.PropertyName == nameof(UpdateUserPisRequestDto.PranNumber));
+        Assert.DoesNotContain(result.Errors, e => e.PropertyName == nameof(UpdateUserPisRequestDto.PranNumber));
         if (aadhaar.Length > 3)
             Assert.All(result.Errors, e => Assert.DoesNotContain(aadhaar, e.ErrorMessage));
     }
@@ -148,7 +158,9 @@ public class PisSensitiveRoundTripTests
 
         ValidationResult result = new CreateUserPisRequestValidator().Validate(create);
 
-        Assert.Equal(4, result.Errors.Count);
+        // Aadhaar, PAN and SalaryAccountNumber fail format validation on Create; PRAN has no format restriction in request validator
+        Assert.Equal(3, result.Errors.Count);
+        Assert.DoesNotContain(result.Errors, e => e.PropertyName == nameof(CreateUserPisRequestDto.PranNumber));
     }
 
     // ── Forged / mismatched masks ──
@@ -196,10 +208,85 @@ public class PisSensitiveRoundTripTests
     }
 
     [Fact]
-    public void A_pran_mask_is_not_a_valid_real_pran_and_is_never_encrypted_as_one()
+    public void Pran_has_no_format_restrictions_in_request_validation()
     {
-        Assert.DoesNotMatch(NSG.Mobile.Domain.Constants.DomainConstants.PisFormats.PranPattern, "XXXXXXXX7321");
-        Assert.False(new PisSensitiveIdentifiersValidator().Validate(new PisSensitiveIdentifiersInput { PranNumber = "XXXXXXXX7321" }).IsValid);
+        Assert.True(new CreateUserPisRequestValidator().Validate(CreateRequest(pran: "321654987321")).IsValid);
+        Assert.True(new CreateUserPisRequestValidator().Validate(CreateRequest(pran: "12345")).IsValid);
+        Assert.True(new CreateUserPisRequestValidator().Validate(CreateRequest(pran: "123456789012345")).IsValid);
+        Assert.True(new CreateUserPisRequestValidator().Validate(CreateRequest(pran: null)).IsValid);
+        Assert.True(new CreateUserPisRequestValidator().Validate(CreateRequest(pran: "")).IsValid);
+        Assert.True(new CreateUserPisRequestValidator().Validate(CreateRequest(pran: "   ")).IsValid);
+        Assert.True(new CreateUserPisRequestValidator().Validate(CreateRequest(pran: "0")).IsValid);
+
+        Assert.True(Validate(Request(pran: "321654987321")).IsValid);
+        Assert.True(Validate(Request(pran: "12345")).IsValid);
+        Assert.True(Validate(Request(pran: "123456789012345")).IsValid);
+        Assert.True(Validate(Request(pran: null)).IsValid);
+        Assert.True(Validate(Request(pran: "")).IsValid);
+        Assert.True(Validate(Request(pran: "   ")).IsValid);
+        Assert.True(Validate(Request(pran: "0")).IsValid);
+    }
+
+    [Theory]
+    [InlineData("321654987321", "321654987321")]
+    [InlineData("12345", "12345")]
+    [InlineData("123456789012345", "123456789012345")]
+    [InlineData(null, "0")]
+    [InlineData("", "0")]
+    [InlineData("   ", "0")]
+    [InlineData("0", "0")]
+    public async Task Direct_create_stores_pran_or_defaults_missing_values_to_zero(string? pranInput, string expectedStored)
+    {
+        Repo repo = new(_stored);
+        UserPisService service = new(repo, _aes, new FakeAudit(), new FakeCurrentUser { UserId = 9001, AdminProfileId = 9100 }, NullLogger<UserPisService>.Instance);
+        var req = CreateRequest(pran: pranInput);
+
+        Result<UserPisResponseDto> result = await service.CreateAsync(req, default);
+
+        Assert.True(result.IsSuccess);
+        Assert.NotNull(repo.LastAdded);
+        Assert.NotNull(repo.LastAdded!.PranNumberEncrypted);
+        Assert.Equal(expectedStored, _aes.Decrypt(repo.LastAdded.PranNumberEncrypted!));
+    }
+
+    [Theory]
+    [InlineData("999888777666", "999888777666")]
+    [InlineData("98765", "98765")]
+    [InlineData("999888777666555", "999888777666555")]
+    [InlineData("", "0")]
+    [InlineData("   ", "0")]
+    [InlineData("0", "0")]
+    public async Task Direct_update_replaces_pran_or_defaults_blank_or_zero_to_zero(string? pranInput, string expectedStored)
+    {
+        UserPis row = new()
+        {
+            Id = 1, NsgNumber = "N-1", ServiceNumber = "S-1", AssignedTo = 9100,
+            PranNumberEncrypted = _aes.Encrypt("initial-pran")
+        };
+        Repo repo = new(row);
+        UserPisService service = new(repo, _aes, new FakeAudit(), new FakeCurrentUser { UserId = 9001, AdminProfileId = 9100 }, NullLogger<UserPisService>.Instance);
+
+        Result<UserPisResponseDto> result = await service.UpdateAsync(1, Request(pran: pranInput), default);
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal(expectedStored, _aes.Decrypt(row.PranNumberEncrypted!));
+    }
+
+    [Fact]
+    public async Task Direct_update_with_null_leaves_stored_pran_untouched()
+    {
+        UserPis row = new()
+        {
+            Id = 1, NsgNumber = "N-1", ServiceNumber = "S-1", AssignedTo = 9100,
+            PranNumberEncrypted = _aes.Encrypt("keep-me-pran")
+        };
+        Repo repo = new(row);
+        UserPisService service = new(repo, _aes, new FakeAudit(), new FakeCurrentUser { UserId = 9001, AdminProfileId = 9100 }, NullLogger<UserPisService>.Instance);
+
+        Result<UserPisResponseDto> result = await service.UpdateAsync(1, Request(pran: null), default);
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal("keep-me-pran", _aes.Decrypt(row.PranNumberEncrypted!));
     }
 
     private async Task AssertRejectedAsync(UpdateUserPisRequestDto request)
@@ -230,10 +317,11 @@ public class PisSensitiveRoundTripTests
     [Fact]
     public void Empty_and_blank_strings_are_still_rejected_by_validation_so_nothing_can_be_cleared()
     {
-        // Existing contract, unchanged: only null means "omitted"; there is no clearing semantics.
+        // Aadhaar, PAN and salary account are rejected; PRAN has no format restriction.
         ValidationResult result = Validate(Request(aadhaar: "", pan: "  ", pran: "", account: ""));
 
-        Assert.Equal(4, result.Errors.Count);
+        Assert.Equal(3, result.Errors.Count);
+        Assert.DoesNotContain(result.Errors, e => e.PropertyName == nameof(UpdateUserPisRequestDto.PranNumber));
     }
 
     // ── Mask helper ──

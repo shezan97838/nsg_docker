@@ -74,7 +74,6 @@ public class PisSensitiveIdentifiersValidator : AbstractValidator<PisSensitiveId
     {
         RuleFor(x => x.AadhaarNumber).MustBeAadhaar();
         RuleFor(x => x.PanNumber).MustBePan();
-        RuleFor(x => x.PranNumber).MustBePran();
         RuleFor(x => x.SalaryAccountNumber).MustBeSalaryAccountNumber();
     }
 }

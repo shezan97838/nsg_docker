@@ -13,4 +13,8 @@ public static class PisNormalizer
     /// <summary>PAN is trimmed and upper-cased; null or blank becomes null.</summary>
     public static string? Pan(string? value)
         => string.IsNullOrWhiteSpace(value) ? null : value.Trim().ToUpperInvariant();
+
+    /// <summary>PRAN number is trimmed; null, blank, empty, whitespace or "0" becomes "0".</summary>
+    public static string Pran(string? value)
+        => string.IsNullOrWhiteSpace(value) || value.Trim() == "0" ? "0" : value.Trim();
 }

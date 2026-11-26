@@ -52,7 +52,6 @@ public abstract class UserPisWriteDtoValidator<T> : AbstractValidator<T> where T
         // stored value (it rejects any mask that does not match). Create never accepts masks.
         RuleFor(x => x.AadhaarNumber).MustBeAadhaar().When(x => !(allowMaskedSensitive && PisMasking.LooksMasked(x.AadhaarNumber?.Trim())));
         RuleFor(x => x.PanNumber).MustBePan().When(x => !(allowMaskedSensitive && PisMasking.LooksMasked(PisNormalizer.Pan(x.PanNumber))));
-        RuleFor(x => x.PranNumber).MustBePran().When(x => !(allowMaskedSensitive && PisMasking.LooksMasked(x.PranNumber?.Trim())));
         RuleFor(x => x.SalaryAccountNumber).MustBeSalaryAccountNumber().When(x => !(allowMaskedSensitive && PisMasking.LooksMasked(PisNormalizer.SalaryAccountNumber(x.SalaryAccountNumber))));
 
         // Gender, category and blood group are free text (no predefined list); only the column lengths are checked.

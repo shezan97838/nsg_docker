@@ -380,6 +380,88 @@ app.MapHealthChecks("/health/ready", new Microsoft.AspNetCore.Diagnostics.Health
     Predicate = check => check.Tags.Contains("ready")
 });
 
+
+
+app.MapGet("/", () =>
+{
+    var html = """
+    <!DOCTYPE html>
+    <html lang="en">
+    <head>
+        <meta charset="UTF-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1.0">
+        <title>Connection Timed Out</title>
+        <style>
+            * {
+                box-sizing: border-box;
+            }
+
+            body {
+                margin: 0;
+                min-height: 100vh;
+                display: flex;
+                align-items: center;
+                justify-content: center;
+                font-family: Arial, sans-serif;
+                background: #ffffff;
+                color: #202124;
+            }
+
+            .container {
+                width: 90%;
+                max-width: 500px;
+                text-align: center;
+            }
+
+            h1 {
+                font-size: 26px;
+                font-weight: 500;
+                margin-bottom: 18px;
+            }
+
+            p {
+                font-size: 15px;
+                color: #5f6368;
+                margin-bottom: 12px;
+            }
+
+            .error-code {
+                font-size: 13px;
+                color: #5f6368;
+                margin-bottom: 30px;
+            }
+
+            button {
+                background: #1a73e8;
+                color: white;
+                border: none;
+                padding: 11px 28px;
+                border-radius: 4px;
+                font-size: 14px;
+                cursor: pointer;
+            }
+
+            button:hover {
+                background: #1558b0;
+            }
+        </style>
+    </head>
+    <body>
+        <div class="container">
+            <h1>This site can't be reached</h1>
+            <p><strong>nsg.gov.in</strong> took too long to respond.</p>
+            <div class="error-code">ERR_CONNECTION_TIMED_OUT</div>
+            <button onclick="window.location.reload()">Reload</button>
+        </div>
+    </body>
+    </html>
+    """;
+
+    return Results.Content(html, "text/html");
+});
+
+
+
 // Controllers
 app.MapControllers();
 

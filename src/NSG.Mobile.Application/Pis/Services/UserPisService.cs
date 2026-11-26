@@ -108,6 +108,7 @@ public class UserPisService : IUserPisService
             CreatedBy = actor.Key,   // the creating admin; UpdatedBy/UpdatedAtIst stay empty until the first real update
             AssignedTo = actor.Id    // server-managed: the creating PIS Admin owns the new record; the request has no such field
         };
+        request.PranNumber = PisNormalizer.Pran(request.PranNumber);
         request.ApplyTo(entity);
         Result<UserPisResponseDto>? maskRejected = ApplySensitive(request, entity);
         if (maskRejected != null)
@@ -187,7 +188,9 @@ public class UserPisService : IUserPisService
     private Result<UserPisResponseDto>? ApplySensitive(UserPisWriteDto request, UserPis entity)
     {
         string? aadhaar = request.AadhaarNumber?.Trim();
-        string? pran = request.PranNumber?.Trim();
+        string? pran = request.PranNumber != null && (string.IsNullOrWhiteSpace(request.PranNumber) || request.PranNumber.Trim() == "0")
+            ? "0"
+            : request.PranNumber?.Trim();
         string? pan = PisNormalizer.Pan(request.PanNumber);
         string? account = PisNormalizer.SalaryAccountNumber(request.SalaryAccountNumber);
 
@@ -209,7 +212,7 @@ public class UserPisService : IUserPisService
             entity.AadhaarNumberEncrypted = _encryption.Encrypt(request.AadhaarNumber!);
 
         if (pranChange == SensitiveChange.Replace)
-            entity.PranNumberEncrypted = _encryption.Encrypt(request.PranNumber!);
+            entity.PranNumberEncrypted = _encryption.Encrypt(pran!);
 
         if (panChange == SensitiveChange.Replace)
         {
@@ -234,21 +237,24 @@ public class UserPisService : IUserPisService
         if (submitted == null)
             return SensitiveChange.None;
 
+        if (storedCipher != null)
+        {
+            try
+            {
+                if (PisMasking.IsMaskOf(submitted, _encryption.Decrypt(storedCipher)))
+                    return SensitiveChange.Keep;
+            }
+            catch (Exception ex) when (ex is CryptographicException or FormatException)
+            {
+                _logger.LogWarning("A stored sensitive personnel value could not be decrypted to check a submitted mask.");
+                return SensitiveChange.Reject;
+            }
+        }
+
         if (!PisMasking.LooksMasked(submitted))
             return SensitiveChange.Replace;
 
-        if (storedCipher == null)
-            return SensitiveChange.Reject;
-
-        try
-        {
-            return PisMasking.IsMaskOf(submitted, _encryption.Decrypt(storedCipher)) ? SensitiveChange.Keep : SensitiveChange.Reject;
-        }
-        catch (Exception ex) when (ex is CryptographicException or FormatException)
-        {
-            _logger.LogWarning("A stored sensitive personnel value could not be decrypted to check a submitted mask.");
-            return SensitiveChange.Reject;
-        }
+        return SensitiveChange.Reject;
     }
 
     private static string ConflictMessage(PisSaveOutcome outcome) => outcome switch

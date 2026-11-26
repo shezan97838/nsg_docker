@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.RegularExpressions;
 using FluentValidation.Results;
 using NSG.Mobile.Application.Pis.DTOs;
+using NSG.Mobile.Application.Pis.Mappings;
 using NSG.Mobile.Application.Pis.Validators;
 using NSG.Mobile.Domain.Entities;
 using NSG.Mobile.Domain.Enums;
@@ -100,7 +101,7 @@ public static class PisRowParser
                 case "Religion": p.Religion = text; break;
                 case "AadhaarNumber": row.Sensitive.AadhaarNumber = text; break;
                 case "PanNumber": row.Sensitive.PanNumber = text; break;
-                case "PranNumber": row.Sensitive.PranNumber = text; break;
+                case "PranNumber": row.Sensitive.PranNumber = PisNormalizer.Pran(text); break;
                 case "SalaryAccountNumber": row.Sensitive.SalaryAccountNumber = text; break;
                 case "BloodGroup": p.BloodGroup = text; break;
                 case "HeightCm": p.HeightCm = text; break;
@@ -125,6 +126,7 @@ public static class PisRowParser
             }
         }
 
+        row.Sensitive.PranNumber = PisNormalizer.Pran(row.Sensitive.PranNumber);
         Validate(row);
         if (row.Issues.Count > MaxIssuesPerRow) row.Issues.RemoveRange(MaxIssuesPerRow, row.Issues.Count - MaxIssuesPerRow);
         return row;
