@@ -44,6 +44,7 @@ public class AdminPortalFlowTests : IAsyncLifetime
     private async Task CleanAsync()
     {
         await using AppDbContext ctx = _factory.CreateContext();
+        await ctx.Database.ExecuteSqlRawAsync("DELETE FROM `admin_password_reset_grants`");
         await ctx.Database.ExecuteSqlRawAsync("DELETE FROM `admin_refresh_tokens`");
         await ctx.Database.ExecuteSqlRawAsync("DELETE FROM `admin_profiles`");
         await ctx.Database.ExecuteSqlRawAsync("DELETE FROM `otp_requests`");
@@ -684,5 +685,54 @@ public class AdminPortalFlowTests : IAsyncLifetime
         Assert.DoesNotContain(Password, everything);
         Assert.DoesNotContain(DemoOtp, everything);
         Assert.DoesNotContain(SuperMobile, everything);
+    }
+
+    // ───────────────────────── password reset ─────────────────────────
+
+    [Fact]
+    public async Task Password_reset_updates_password_revokes_all_sessions_and_blocks_reuse_and_concurrency()
+    {
+        await SeedPisAsync(SuperNsg, SuperMobile, "Super Person");
+        await BootstrapAsync(SuperNsg);
+        await ActivateAsync(SuperNsg, SuperMobile);
+
+        JsonElement loginData = await SignInAsync(SuperNsg, Password);
+        string oldAccess = loginData.GetProperty("accessToken").GetString()!;
+        string oldRefresh = loginData.GetProperty("refreshToken").GetString()!;
+        HttpClient authed = Bearer(oldAccess);
+
+        // Anonymous callers are rejected.
+        Assert.Equal(HttpStatusCode.Unauthorized, (await PostAsync(_anonymous, $"{Auth}/password-reset/send-otp", new { currentPassword = Password })).Status);
+
+        // Step 1: Send OTP.
+        await AgeOtpsAsync();
+        (HttpStatusCode s1, JsonElement b1) = await PostAsync(authed, $"{Auth}/password-reset/send-otp", new { currentPassword = Password });
+        Assert.Equal(HttpStatusCode.OK, s1);
+        Guid otpRef = b1.GetProperty("data").GetProperty("otpReferenceId").GetGuid();
+
+        // Step 2: Verify OTP.
+        (HttpStatusCode s2, JsonElement b2) = await PostAsync(authed, $"{Auth}/password-reset/verify-otp", new { otpReferenceId = otpRef, otpCode = DemoOtp });
+        Assert.Equal(HttpStatusCode.OK, s2);
+        string resetToken = b2.GetProperty("data").GetProperty("resetToken").GetString()!;
+
+        // Step 3: Concurrent confirmation — exactly one succeeds, the other fails.
+        const string newPassword = "N3wStr0ng!Passw0rd#2";
+        var payload = new { resetToken, newPassword, confirmPassword = newPassword };
+        Task<(HttpStatusCode Status, JsonElement Body)> t1 = PostAsync(authed, $"{Auth}/password-reset/confirm", payload);
+        Task<(HttpStatusCode Status, JsonElement Body)> t2 = PostAsync(authed, $"{Auth}/password-reset/confirm", payload);
+        (HttpStatusCode Status, JsonElement Body)[] results = await Task.WhenAll(t1, t2);
+        Assert.Equal(1, results.Count(r => r.Status == HttpStatusCode.OK));
+        Assert.Equal(1, results.Count(r => r.Status == HttpStatusCode.BadRequest));
+
+        // Old access token and old refresh token are immediately invalidated.
+        Assert.Equal(HttpStatusCode.Unauthorized, (await GetAsync(authed, $"{Auth}/me")).Status);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await PostAsync(_anonymous, $"{Auth}/token/refresh", new { refreshToken = oldRefresh })).Status);
+
+        // Login with old password fails; login with new password + OTP succeeds.
+        (HttpStatusCode oldLogin, _) = await PostAsync(_anonymous, $"{Auth}/login", new { nsgNumber = SuperNsg, password = Password });
+        Assert.Equal(HttpStatusCode.Unauthorized, oldLogin);
+
+        JsonElement newLogin = await SignInAsync(SuperNsg, newPassword);
+        Assert.Equal(HttpStatusCode.OK, (await GetAsync(Bearer(newLogin.GetProperty("accessToken").GetString()!), $"{Auth}/me")).Status);
     }
 }

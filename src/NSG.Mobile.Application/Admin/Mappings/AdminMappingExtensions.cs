@@ -34,4 +34,11 @@ public static class AdminMappingExtensions
         RoleCode = profile.Role?.RoleCode ?? string.Empty,
         RoleName = profile.Role?.RoleName ?? string.Empty
     };
+
+    public static AdminProfileSummaryDto ToSummary(this AdminAccountRow row)
+    {
+        AdminProfileSummaryDto dto = row.Profile.ToSummary();
+        dto.FullName = row.FullName;
+        return dto;
+    }
 }

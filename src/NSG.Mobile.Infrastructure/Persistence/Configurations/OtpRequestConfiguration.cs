@@ -29,8 +29,16 @@ public class OtpRequestConfiguration : IEntityTypeConfiguration<OtpRequest>
             .IsRequired()
             .HasConversion<int>();
 
+        builder.Property(o => o.IsInvalidated)
+            .IsRequired()
+            .HasDefaultValue(false);
+
         builder.Property(o => o.ExpiresAt)
             .IsRequired();
+
+        builder.Property(o => o.InvalidatedAt);
+
+        builder.Property(o => o.LockedUntil);
 
         builder.Property(o => o.CreatedAt)
             .IsRequired();

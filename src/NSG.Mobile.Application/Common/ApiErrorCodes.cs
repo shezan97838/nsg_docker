@@ -18,6 +18,7 @@ public static class ApiErrorCodes
     public const string OtpInvalid = "OTP_INVALID";
     public const string OtpMaxAttemptsExceeded = "OTP_MAX_ATTEMPTS";
     public const string OtpResendCooldown = "OTP_RESEND_COOLDOWN";
+    public const string OtpLocked = "OTP_LOCKED";
     public const string OtpSendFailed = "OTP_SEND_FAILED";
 
     // Registration errors

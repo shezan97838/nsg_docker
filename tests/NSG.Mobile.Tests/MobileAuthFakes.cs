@@ -278,6 +278,18 @@ internal sealed class FakeOtp : IOtpService, IOtpRequestRepository
     public Task<int> CountSinceAsync(string normalizedMobileNumber, OtpPurpose purpose, DateTime sinceIst, CancellationToken cancellationToken = default)
         => Task.FromResult(Requests.Count(o => o.MobileNumber == normalizedMobileNumber && o.Purpose == purpose && o.CreatedAt >= sinceIst));
 
+    public Task<DateTime?> GetOldestCreatedAtSinceAsync(string normalizedMobileNumber, OtpPurpose purpose, DateTime sinceIst, CancellationToken cancellationToken = default)
+        => Task.FromResult(Requests.Where(o => o.MobileNumber == normalizedMobileNumber && o.Purpose == purpose && o.CreatedAt >= sinceIst).OrderBy(o => o.CreatedAt).Select(o => (DateTime?)o.CreatedAt).FirstOrDefault());
+
+    public Task<DateTime?> GetActiveLockUntilAsync(string normalizedMobileNumber, OtpPurpose purpose, DateTime nowIst, CancellationToken cancellationToken = default)
+        => Task.FromResult(Requests.Where(o => o.MobileNumber == normalizedMobileNumber && o.Purpose == purpose && o.LockedUntil != null && o.LockedUntil > nowIst).Select(o => o.LockedUntil).DefaultIfEmpty().Max());
+
+    public Task InvalidateActiveOtpsAsync(string normalizedMobileNumber, OtpPurpose purpose, DateTime invalidatedAtIst, CancellationToken cancellationToken = default)
+        => Task.CompletedTask;
+
+    public Task<T> ExecuteAtomicAsync<T>(string normalizedMobileNumber, OtpPurpose purpose, Func<CancellationToken, Task<T>> operation, CancellationToken cancellationToken = default)
+        => operation(cancellationToken);
+
     public Task AddAsync(OtpRequest otpRequest, CancellationToken cancellationToken = default) => throw new NotSupportedException();
     public Task UpdateAsync(OtpRequest otpRequest, CancellationToken cancellationToken = default) => throw new NotSupportedException();
 }

@@ -184,7 +184,7 @@ internal static class MobileAuthProblem
             ApiErrorCodes.Forbidden or ApiErrorCodes.MobileAccessBlocked or ApiErrorCodes.MobileSessionReplaced => StatusCodes.Status403Forbidden,
             ApiErrorCodes.AccountLocked => StatusCodes.Status423Locked,
             ApiErrorCodes.Conflict => StatusCodes.Status409Conflict,
-            ApiErrorCodes.OtpRateLimited or ApiErrorCodes.OtpResendCooldown or ApiErrorCodes.OtpMaxAttemptsExceeded => StatusCodes.Status429TooManyRequests,
+            ApiErrorCodes.OtpRateLimited or ApiErrorCodes.OtpResendCooldown or ApiErrorCodes.OtpMaxAttemptsExceeded or ApiErrorCodes.OtpLocked => StatusCodes.Status429TooManyRequests,
             ApiErrorCodes.OtpSendFailed => StatusCodes.Status502BadGateway,
             _ => StatusCodes.Status400BadRequest
         };

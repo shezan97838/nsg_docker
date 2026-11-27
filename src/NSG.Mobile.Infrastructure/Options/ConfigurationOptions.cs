@@ -27,9 +27,12 @@ public class SecurityOptions
 {
     public const string SectionName = "Security";
 
-    public int OtpExpirationSeconds { get; set; } = 300;
+    public int OtpExpirationSeconds { get; set; } = 600;
     public int OtpMaxAttempts { get; set; } = 5;
     public int OtpResendCooldownSeconds { get; set; } = 60;
+    public int OtpMaxGenerationCount { get; set; } = 5;
+    public int OtpGenerationWindowMinutes { get; set; } = 60;
+    public int OtpLockDurationMinutes { get; set; } = 15;
     public int OtpLength { get; set; } = 6;
     public int MaxFailedLoginAttempts { get; set; } = 5;
     public int LockoutDurationMinutes { get; set; } = 30;

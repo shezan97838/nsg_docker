@@ -1,9 +1,18 @@
 using System.Reflection;
+using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Routing;
+using NSG.Mobile.API.Controllers;
 using NSG.Mobile.Application.Admin;
+using NSG.Mobile.Application.Admin.DTOs;
+using NSG.Mobile.Application.Admin.Services;
+using NSG.Mobile.Application.Common;
+using NSG.Mobile.Application.Interfaces.Repositories;
 using NSG.Mobile.Domain.Constants;
+using NSG.Mobile.Domain.Entities;
+using NSG.Mobile.Domain.Enums;
 
 namespace NSG.Mobile.Tests;
 
@@ -70,7 +79,112 @@ public class AdminPortalModelTests
         Assert.Equal(new[]
         {
             "AdminActivationController.Complete", "AdminActivationController.SendOtp",
+            "AdminAuthController.ForgotPasswordConfirm", "AdminAuthController.ForgotPasswordSendOtp", "AdminAuthController.ForgotPasswordVerifyOtp",
             "AdminAuthController.Login", "AdminAuthController.Logout", "AdminAuthController.Refresh", "AdminAuthController.VerifyLogin"
         }, anonymous);
+    }
+
+    [Fact]
+    public async Task Auth_me_returns_fullName_and_preserves_existing_fields()
+    {
+        AdminAccountRow row = ActiveAdminRow(id: 2, nsgNumber: "741582", fullName: "Admin Full Name");
+        AdminAuthController controller = CreateMeController(row, profileIdClaim: "2");
+
+        IActionResult actionResult = await controller.Me(CancellationToken.None);
+
+        OkObjectResult ok = Assert.IsType<OkObjectResult>(actionResult);
+        ApiResult<AdminProfileSummaryDto> envelope = Assert.IsType<ApiResult<AdminProfileSummaryDto>>(ok.Value);
+        Assert.Equal(AdminMessages.ProfileRetrieved, envelope.Message);
+        Assert.NotNull(envelope.Data);
+        Assert.Equal(2, envelope.Data.Id);
+        Assert.Equal("741582", envelope.Data.NsgNumber);
+        Assert.Equal("Admin Full Name", envelope.Data.FullName);
+        Assert.Equal(AdminRoleCodes.PisAdmin, envelope.Data.RoleCode);
+        Assert.Equal("PIS Admin", envelope.Data.RoleName);
+    }
+
+    [Fact]
+    public async Task Auth_me_allows_missing_pis_record_or_null_fullName()
+    {
+        AdminAccountRow row = ActiveAdminRow(id: 2, nsgNumber: "741582", fullName: null);
+        AdminAuthController controller = CreateMeController(row, profileIdClaim: "2");
+
+        IActionResult actionResult = await controller.Me(CancellationToken.None);
+
+        OkObjectResult ok = Assert.IsType<OkObjectResult>(actionResult);
+        ApiResult<AdminProfileSummaryDto> envelope = Assert.IsType<ApiResult<AdminProfileSummaryDto>>(ok.Value);
+        Assert.NotNull(envelope.Data);
+        Assert.Equal(2, envelope.Data.Id);
+        Assert.Equal("741582", envelope.Data.NsgNumber);
+        Assert.Null(envelope.Data.FullName);
+        Assert.Equal(AdminRoleCodes.PisAdmin, envelope.Data.RoleCode);
+        Assert.Equal("PIS Admin", envelope.Data.RoleName);
+    }
+
+    [Fact]
+    public async Task Auth_me_rejects_inactive_or_missing_admin_profile()
+    {
+        AdminAccountRow inactive = ActiveAdminRow(id: 2, nsgNumber: "741582", fullName: "Admin Full Name", isActive: false);
+        AdminAuthController controller = CreateMeController(inactive, profileIdClaim: "2");
+
+        IActionResult actionResult = await controller.Me(CancellationToken.None);
+
+        ObjectResult problem = Assert.IsType<ObjectResult>(actionResult);
+        Assert.Equal(StatusCodes.Status401Unauthorized, problem.StatusCode);
+    }
+
+    private static AdminAccountRow ActiveAdminRow(long id, string nsgNumber, string? fullName, bool isActive = true) => new(
+        new AdminProfile
+        {
+            Id = id,
+            NsgNumber = nsgNumber,
+            RoleId = 3,
+            Role = new AdminRole { Id = 3, RoleCode = AdminRoleCodes.PisAdmin, RoleName = "PIS Admin", IsActive = true },
+            PasswordHash = "hashed-password",
+            ActivationStatus = AdminActivationStatus.Active,
+            IsActive = isActive
+        },
+        fullName);
+
+    private static AdminAuthController CreateMeController(AdminAccountRow? row, string profileIdClaim)
+    {
+        AdminAuthService service = new(
+            new FakeAdminProfileRepository(row),
+            null!, null!, null!, null!, null!, null!, null!, null!, null!, new MobileAuthSettings(), TimeProvider.System);
+        AdminAuthController controller = new(service, null!)
+        {
+            ControllerContext = new ControllerContext
+            {
+                HttpContext = new DefaultHttpContext
+                {
+                    User = new ClaimsPrincipal(new ClaimsIdentity(
+                        new[] { new Claim(DomainConstants.AdminClaims.ProfileId, profileIdClaim) },
+                        "AdminBearer"))
+                }
+            }
+        };
+        return controller;
+    }
+
+    private sealed class FakeAdminProfileRepository : IAdminProfileRepository
+    {
+        private readonly AdminAccountRow? _row;
+        public FakeAdminProfileRepository(AdminAccountRow? row) => _row = row;
+
+        public Task<AdminAccountRow?> GetRowByIdAsync(long id, CancellationToken cancellationToken = default)
+            => Task.FromResult(_row is not null && _row.Profile.Id == id ? _row : null);
+
+        public Task<AdminProfile?> GetByIdAsync(long id, CancellationToken cancellationToken = default) => throw new NotImplementedException();
+        public Task<AdminProfile?> GetByNsgNumberAsync(string nsgNumber, CancellationToken cancellationToken = default) => throw new NotImplementedException();
+        public Task<(IReadOnlyList<AdminAccountRow> Items, int TotalCount)> GetPagedAsync(int pageNumber, int pageSize, AdminAccountFilter filter, CancellationToken cancellationToken = default) => throw new NotImplementedException();
+        public Task<AdminCreateOutcome> AddAsync(AdminProfile profile, CancellationToken cancellationToken = default) => throw new NotImplementedException();
+        public Task<bool> AnySuperAdminAsync(CancellationToken cancellationToken = default) => throw new NotImplementedException();
+        public Task<int> CountActiveSuperAdminsAsync(CancellationToken cancellationToken = default) => throw new NotImplementedException();
+        public Task<bool> ActivateAsync(long id, string passwordHash, DateTime nowIst, CancellationToken cancellationToken = default) => throw new NotImplementedException();
+        public Task<AdminStateChangeOutcome> SetEnabledAsync(long id, bool enabled, long actorId, DateTime nowIst, CancellationToken cancellationToken = default) => throw new NotImplementedException();
+        public Task<FailedLoginState> RegisterFailedLoginAsync(long id, int maxAttempts, TimeSpan lockoutDuration, DateTime nowIst, CancellationToken cancellationToken = default) => throw new NotImplementedException();
+        public Task ClearExpiredLockoutAsync(long id, DateTime nowIst, CancellationToken cancellationToken = default) => throw new NotImplementedException();
+        public Task RecordSuccessfulLoginAsync(long id, DateTime nowIst, CancellationToken cancellationToken = default) => throw new NotImplementedException();
+        public Task<bool> ResetPasswordWithGrantAsync(long adminProfileId, string passwordHash, long grantId, DateTime nowIst, CancellationToken cancellationToken = default) => throw new NotImplementedException();
     }
 }

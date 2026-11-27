@@ -25,5 +25,8 @@ public enum OtpPurpose
     AdminActivation = 5,
 
     /// <summary>OTP for the second factor of an Admin Portal login (password + OTP).</summary>
-    AdminLogin = 6
+    AdminLogin = 6,
+
+    /// <summary>OTP for an authenticated Admin Portal password reset.</summary>
+    AdminPasswordReset = 7
 }

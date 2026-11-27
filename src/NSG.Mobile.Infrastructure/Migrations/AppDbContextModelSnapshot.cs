@@ -17,10 +17,59 @@ namespace NSG.Mobile.Infrastructure.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "8.0.11")
+                .HasAnnotation("ProductVersion", "10.0.14")
                 .HasAnnotation("Relational:MaxIdentifierLength", 64);
 
             MySqlModelBuilderExtensions.AutoIncrementColumns(modelBuilder);
+
+            modelBuilder.Entity("NSG.Mobile.Domain.Entities.AdminPasswordResetGrant", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    MySqlPropertyBuilderExtensions.UseMySqlIdentityColumn(b.Property<long>("Id"));
+
+                    b.Property<long>("AdminProfileId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("admin_profile_id");
+
+                    b.Property<DateTime>("CreatedAtIst")
+                        .HasColumnType("datetime(6)")
+                        .HasColumnName("created_at_ist");
+
+                    b.Property<string>("CreatedByIp")
+                        .HasMaxLength(45)
+                        .HasColumnType("varchar(45)")
+                        .HasColumnName("created_by_ip");
+
+                    b.Property<DateTime>("ExpiresAtIst")
+                        .HasColumnType("datetime(6)")
+                        .HasColumnName("expires_at_ist");
+
+                    b.Property<string>("TokenHash")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("varchar(100)")
+                        .HasColumnName("token_hash");
+
+                    b.Property<DateTime?>("UsedAtIst")
+                        .HasColumnType("datetime(6)")
+                        .HasColumnName("used_at_ist");
+
+                    b.HasKey("Id")
+                        .HasName("pk_admin_password_reset_grants");
+
+                    b.HasIndex("TokenHash")
+                        .IsUnique()
+                        .HasDatabaseName("ix_admin_password_reset_grants_token_hash");
+
+                    b.HasIndex("AdminProfileId", "UsedAtIst")
+                        .HasDatabaseName("ix_admin_password_reset_grants_admin_profile_id_used_at_ist");
+
+                    b.ToTable("admin_password_reset_grants", (string)null);
+                });
 
             modelBuilder.Entity("NSG.Mobile.Domain.Entities.AdminProfile", b =>
                 {
@@ -1390,9 +1439,23 @@ namespace NSG.Mobile.Infrastructure.Migrations
                         .HasColumnType("datetime(6)")
                         .HasColumnName("expires_at_ist");
 
+                    b.Property<DateTime?>("InvalidatedAt")
+                        .HasColumnType("datetime(6)")
+                        .HasColumnName("invalidated_at_ist");
+
+                    b.Property<bool>("IsInvalidated")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("tinyint(1)")
+                        .HasDefaultValue(false)
+                        .HasColumnName("is_invalidated");
+
                     b.Property<bool>("IsVerified")
                         .HasColumnType("tinyint(1)")
                         .HasColumnName("is_verified");
+
+                    b.Property<DateTime?>("LockedUntil")
+                        .HasColumnType("datetime(6)")
+                        .HasColumnName("locked_until_ist");
 
                     b.Property<string>("MobileNumber")
                         .IsRequired()
@@ -2807,6 +2870,16 @@ namespace NSG.Mobile.Infrastructure.Migrations
 
                             t.HasCheckConstraint("ck_users_pis_mobile_number_format", "`mobile_number` REGEXP '^[0-9]{10}$'");
                         });
+                });
+
+            modelBuilder.Entity("NSG.Mobile.Domain.Entities.AdminPasswordResetGrant", b =>
+                {
+                    b.HasOne("NSG.Mobile.Domain.Entities.AdminProfile", null)
+                        .WithMany()
+                        .HasForeignKey("AdminProfileId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_admin_password_reset_grants_admin_profiles_admin_profile_id");
                 });
 
             modelBuilder.Entity("NSG.Mobile.Domain.Entities.AdminProfile", b =>

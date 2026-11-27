@@ -81,6 +81,7 @@ public static class DependencyInjection
         {
             MaxFailedAttempts = securityOptions.MaxFailedLoginAttempts,
             LockoutMinutes = securityOptions.LockoutDurationMinutes,
+            OtpMaxSendsPerHour = securityOptions.OtpMaxGenerationCount,
             RefreshTokenDays = configuration.GetSection(JwtOptions.SectionName).GetValue("RefreshTokenExpirationDays", 7)
         };
         configuration.GetSection("MobileAuth").Bind(mobileAuthSettings);
@@ -262,6 +263,7 @@ public static class DependencyInjection
         services.AddScoped<IAdminProfileRepository, AdminProfileRepository>();
         services.AddScoped<IAdminRoleRepository, AdminRoleRepository>();
         services.AddScoped<IAdminRefreshTokenRepository, AdminRefreshTokenRepository>();
+        services.AddScoped<IAdminPasswordResetGrantRepository, AdminPasswordResetGrantRepository>();
         services.AddScoped<IGrievanceRepository, GrievanceRepository>();
         services.AddScoped<IDigitalLibraryRepository, DigitalLibraryRepository>();
 

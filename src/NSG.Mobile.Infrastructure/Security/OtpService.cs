@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using System.Text;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -15,7 +16,8 @@ namespace NSG.Mobile.Infrastructure.Security;
 
 /// <summary>
 /// OTP generation, hashing, verification, and SMS dispatch.
-/// Enforces attempt limits, expiration, cooldown, and purpose isolation.
+/// Enforces attempt limits, temporary purpose-specific lock, expiration, cooldown, hourly generation cap,
+/// prior-OTP invalidation, and purpose isolation.
 /// OTP values are hashed before storage — never stored in plaintext.
 /// </summary>
 public class OtpService : IOtpService
@@ -24,6 +26,7 @@ public class OtpService : IOtpService
     private readonly INicSmsService _smsService;
     private readonly SecurityOptions _securityOptions;
     private readonly OtpOptions _otpOptions;
+    private readonly TimeProvider _time;
     private readonly ILogger<OtpService> _logger;
 
     public OtpService(
@@ -32,60 +35,106 @@ public class OtpService : IOtpService
         IOptions<SecurityOptions> securityOptions,
         IOptions<OtpOptions> otpOptions,
         IHostEnvironment environment,
-        ILogger<OtpService> logger)
+        ILogger<OtpService> logger,
+        TimeProvider? timeProvider = null)
     {
         _otpRepository = otpRepository;
         _smsService = smsService;
         _securityOptions = securityOptions.Value;
         _otpOptions = otpOptions.Value;
+        _time = timeProvider ?? TimeProvider.System;
 
         // Second line of defence behind the startup check in Program.cs: a demo-mode service cannot even be constructed in Production.
         OtpModeGuard.EnsureAllowed(_otpOptions, environment.EnvironmentName);
         _logger = logger;
     }
 
+    private DateTime Now() => IndianStandardTime.ConvertFromUtc(_time.GetUtcNow().UtcDateTime);
+
     public async Task<OtpGenerationResult> GenerateAndSendAsync(
         string normalizedMobileNumber, OtpPurpose purpose, CancellationToken cancellationToken = default)
     {
-        // Check cooldown
-        var latestOtp = await _otpRepository.GetLatestByMobileAndPurposeAsync(
-            normalizedMobileNumber, purpose, cancellationToken);
-
-        if (latestOtp != null)
-        {
-            var cooldownEnd = latestOtp.CreatedAt.AddSeconds(_securityOptions.OtpResendCooldownSeconds);
-            if (IndianStandardTime.Now < cooldownEnd)
-            {
-                return new OtpGenerationResult(false, null,
-                    ApiErrorCodes.OtpResendCooldown,
-                    $"Please wait before requesting another OTP.");
-            }
-        }
-
-        // Generate cryptographically secure OTP
         bool demo = _otpOptions.Mode == OtpMode.Demo;
-        var otpCode = demo ? OtpOptions.DemoCode : GenerateSecureOtp(_securityOptions.OtpLength);
-        var otpHash = HashOtp(otpCode);
+        string otpCode = demo ? OtpOptions.DemoCode : GenerateSecureOtp(_securityOptions.OtpLength);
 
-        var otpRequest = new OtpRequest
-        {
-            ReferenceId = Guid.NewGuid(),
-            MobileNumber = normalizedMobileNumber,
-            OtpHash = otpHash,
-            Purpose = purpose,
-            AttemptCount = 0,
-            IsVerified = false,
-            ExpiresAt = IndianStandardTime.Now.AddSeconds(_securityOptions.OtpExpirationSeconds),
-            CreatedAt = IndianStandardTime.Now
-        };
+        OtpRequest? createdRequest = null;
+        OtpGenerationResult? earlyFailure = await _otpRepository.ExecuteAtomicAsync<OtpGenerationResult?>(
+            normalizedMobileNumber,
+            purpose,
+            async ct =>
+            {
+                DateTime now = Now();
 
-        await _otpRepository.AddAsync(otpRequest, cancellationToken);
+                // 1. Purpose-specific temporary lock check (15 minutes after 5 incorrect attempts)
+                DateTime? lockedUntil = await _otpRepository.GetActiveLockUntilAsync(normalizedMobileNumber, purpose, now, ct);
+                if (lockedUntil.HasValue && lockedUntil.Value > now)
+                {
+                    return new OtpGenerationResult(false, null, ApiErrorCodes.OtpLocked, FormatLockMessage(lockedUntil.Value, now));
+                }
+
+                // 2. Resend cooldown check (60 seconds)
+                OtpRequest? latestOtp = await _otpRepository.GetLatestByMobileAndPurposeAsync(normalizedMobileNumber, purpose, ct);
+                if (latestOtp != null)
+                {
+                    DateTime cooldownEnd = latestOtp.CreatedAt.AddSeconds(_securityOptions.OtpResendCooldownSeconds);
+                    if (now < cooldownEnd)
+                    {
+                        int remainingSeconds = Math.Max(1, (int)Math.Ceiling((cooldownEnd - now).TotalSeconds));
+                        return new OtpGenerationResult(
+                            false,
+                            null,
+                            ApiErrorCodes.OtpResendCooldown,
+                            $"Please wait {remainingSeconds} second(s) before requesting another OTP.");
+                    }
+                }
+
+                // 3. Rolling hourly generation limit check (5 per 60 minutes)
+                DateTime windowStart = now.AddMinutes(-_securityOptions.OtpGenerationWindowMinutes);
+                int sentInWindow = await _otpRepository.CountSinceAsync(normalizedMobileNumber, purpose, windowStart, ct);
+                if (sentInWindow >= _securityOptions.OtpMaxGenerationCount)
+                {
+                    DateTime? oldest = await _otpRepository.GetOldestCreatedAtSinceAsync(normalizedMobileNumber, purpose, windowStart, ct);
+                    int retryMinutes = oldest.HasValue
+                        ? Math.Max(1, (int)Math.Ceiling((oldest.Value.AddMinutes(_securityOptions.OtpGenerationWindowMinutes) - now).TotalMinutes))
+                        : _securityOptions.OtpGenerationWindowMinutes;
+                    return new OtpGenerationResult(
+                        false,
+                        null,
+                        ApiErrorCodes.OtpRateLimited,
+                        $"Maximum OTP generation limit reached. Please try again in {retryMinutes} minute(s).");
+                }
+
+                // 4. Immediately invalidate all previous active OTPs for this mobile and purpose
+                await _otpRepository.InvalidateActiveOtpsAsync(normalizedMobileNumber, purpose, now, ct);
+
+                Guid referenceId = Guid.NewGuid();
+                OtpRequest otpRequest = new()
+                {
+                    ReferenceId = referenceId,
+                    MobileNumber = normalizedMobileNumber,
+                    OtpHash = HashOtp(referenceId, otpCode),
+                    Purpose = purpose,
+                    AttemptCount = 0,
+                    IsVerified = false,
+                    IsInvalidated = false,
+                    ExpiresAt = now.AddSeconds(_securityOptions.OtpExpirationSeconds),
+                    CreatedAt = now
+                };
+
+                await _otpRepository.AddAsync(otpRequest, ct);
+                createdRequest = otpRequest;
+                return null;
+            },
+            cancellationToken);
+
+        if (earlyFailure != null)
+            return earlyFailure;
 
         if (demo)
         {
             // Demo mode: nothing is sent, and the OTP is neither logged nor claimed to have been delivered.
-            _logger.LogWarning("DEMO OTP MODE: fixed OTP issued without SMS for purpose {Purpose}, reference {ReferenceId}", purpose, otpRequest.ReferenceId);
-            return new OtpGenerationResult(true, otpRequest.ReferenceId, ExpiresAtIst: otpRequest.ExpiresAt, IsDemo: true);
+            _logger.LogWarning("DEMO OTP MODE: fixed OTP issued without SMS for purpose {Purpose}, reference {ReferenceId}", purpose, createdRequest!.ReferenceId);
+            return new OtpGenerationResult(true, createdRequest.ReferenceId, ExpiresAtIst: createdRequest.ExpiresAt, IsDemo: true);
         }
 
         // Send OTP via the SMS gateway. A failure is a failure: there is deliberately no fallback to the demo code.
@@ -97,65 +146,111 @@ public class OtpService : IOtpService
         }
 
         // Do NOT log the OTP value
-        _logger.LogInformation("OTP sent successfully for purpose {Purpose}, reference {ReferenceId}", purpose, otpRequest.ReferenceId);
+        _logger.LogInformation("OTP sent successfully for purpose {Purpose}, reference {ReferenceId}", purpose, createdRequest!.ReferenceId);
 
-        return new OtpGenerationResult(true, otpRequest.ReferenceId, ExpiresAtIst: otpRequest.ExpiresAt);
+        return new OtpGenerationResult(true, createdRequest.ReferenceId, ExpiresAtIst: createdRequest.ExpiresAt);
     }
 
     public async Task<OtpVerificationResult> VerifyAsync(
         Guid referenceId, string otpCode, OtpPurpose expectedPurpose, CancellationToken cancellationToken = default)
     {
-        var otpRequest = await _otpRepository.GetByReferenceIdAsync(referenceId, cancellationToken);
-
-        if (otpRequest == null)
+        OtpRequest? initial = await _otpRepository.GetByReferenceIdAsync(referenceId, cancellationToken);
+        if (initial == null || initial.Purpose != expectedPurpose)
             return new OtpVerificationResult(false, ApiErrorCodes.OtpInvalid, "Invalid OTP reference.");
 
-        // Purpose isolation
-        if (otpRequest.Purpose != expectedPurpose)
-            return new OtpVerificationResult(false, ApiErrorCodes.OtpInvalid, "Invalid OTP reference.");
+        return await _otpRepository.ExecuteAtomicAsync(
+            initial.MobileNumber,
+            expectedPurpose,
+            async ct =>
+            {
+                DateTime now = Now();
 
-        // Already verified
-        if (otpRequest.IsVerified)
-            return new OtpVerificationResult(false, ApiErrorCodes.OtpInvalid, "OTP has already been used.");
+                // 1. Purpose-specific temporary lock check
+                DateTime? lockedUntil = await _otpRepository.GetActiveLockUntilAsync(initial.MobileNumber, expectedPurpose, now, ct);
+                if (lockedUntil.HasValue && lockedUntil.Value > now)
+                {
+                    return new OtpVerificationResult(false, ApiErrorCodes.OtpMaxAttemptsExceeded, FormatLockMessage(lockedUntil.Value, now));
+                }
 
-        // Expiration check
-        if (IndianStandardTime.Now > otpRequest.ExpiresAt)
-            return new OtpVerificationResult(false, ApiErrorCodes.OtpExpired, "OTP has expired.");
+                OtpRequest? otpRequest = await _otpRepository.GetByReferenceIdAsync(referenceId, ct);
+                if (otpRequest == null || otpRequest.Purpose != expectedPurpose)
+                    return new OtpVerificationResult(false, ApiErrorCodes.OtpInvalid, "Invalid OTP reference.");
 
-        // Attempt limit check
-        if (otpRequest.AttemptCount >= _securityOptions.OtpMaxAttempts)
-            return new OtpVerificationResult(false, ApiErrorCodes.OtpMaxAttemptsExceeded, "Maximum verification attempts exceeded.");
+                if (otpRequest.IsVerified)
+                    return new OtpVerificationResult(false, ApiErrorCodes.OtpInvalid, "OTP has already been used.");
 
-        // Increment attempt count
-        otpRequest.AttemptCount++;
+                if (otpRequest.IsInvalidated)
+                    return new OtpVerificationResult(false, ApiErrorCodes.OtpInvalid, "OTP is no longer valid. Please request a new OTP.");
 
-        // Verify hash
-        var inputHash = HashOtp(otpCode);
-        if (!string.Equals(inputHash, otpRequest.OtpHash, StringComparison.Ordinal))
-        {
-            await _otpRepository.UpdateAsync(otpRequest, cancellationToken);
-            return new OtpVerificationResult(false, ApiErrorCodes.OtpInvalid, "Invalid OTP code.");
-        }
+                if (now > otpRequest.ExpiresAt)
+                    return new OtpVerificationResult(false, ApiErrorCodes.OtpExpired, "OTP has expired.");
 
-        // Success — mark as verified
-        otpRequest.IsVerified = true;
-        otpRequest.VerifiedAt = IndianStandardTime.Now;
-        await _otpRepository.UpdateAsync(otpRequest, cancellationToken);
+                if (otpRequest.AttemptCount >= _securityOptions.OtpMaxAttempts)
+                    return new OtpVerificationResult(false, ApiErrorCodes.OtpMaxAttemptsExceeded, "Maximum verification attempts exceeded.");
 
-        return new OtpVerificationResult(true);
+                otpRequest.AttemptCount++;
+
+                if (!VerifyHash(otpRequest.ReferenceId, otpCode, otpRequest.OtpHash))
+                {
+                    if (otpRequest.AttemptCount >= _securityOptions.OtpMaxAttempts)
+                    {
+                        otpRequest.IsInvalidated = true;
+                        otpRequest.InvalidatedAt = now;
+                        otpRequest.LockedUntil = now.AddMinutes(_securityOptions.OtpLockDurationMinutes);
+                        await _otpRepository.UpdateAsync(otpRequest, ct);
+                        return new OtpVerificationResult(
+                            false,
+                            ApiErrorCodes.OtpMaxAttemptsExceeded,
+                            FormatLockMessage(otpRequest.LockedUntil.Value, now));
+                    }
+
+                    await _otpRepository.UpdateAsync(otpRequest, ct);
+                    return new OtpVerificationResult(false, ApiErrorCodes.OtpInvalid, "Invalid OTP code.");
+                }
+
+                // Success — consume OTP and reset applicable attempt/lock state
+                otpRequest.IsVerified = true;
+                otpRequest.VerifiedAt = now;
+                otpRequest.AttemptCount = 0;
+                otpRequest.LockedUntil = null;
+                await _otpRepository.UpdateAsync(otpRequest, ct);
+
+                return new OtpVerificationResult(true);
+            },
+            cancellationToken);
+    }
+
+    private static string FormatLockMessage(DateTime lockedUntilIst, DateTime nowIst)
+    {
+        int remainingMinutes = Math.Max(1, (int)Math.Ceiling((lockedUntilIst - nowIst).TotalMinutes));
+        return $"Too many incorrect OTP attempts. OTP verification and generation are temporarily locked. Please try again in {remainingMinutes} minute(s).";
     }
 
     private static string GenerateSecureOtp(int length)
     {
-        var max = (int)Math.Pow(10, length);
-        var otp = RandomNumberGenerator.GetInt32(0, max);
+        int max = (int)Math.Pow(10, length);
+        int otp = RandomNumberGenerator.GetInt32(0, max);
         return otp.ToString().PadLeft(length, '0');
     }
 
-    private static string HashOtp(string otp)
+    private static string HashOtp(Guid referenceId, string otp)
     {
-        var bytes = System.Text.Encoding.UTF8.GetBytes(otp);
-        var hash = SHA256.HashData(bytes);
+        byte[] bytes = Encoding.UTF8.GetBytes($"{referenceId:N}:{otp}");
+        byte[] hash = SHA256.HashData(bytes);
         return Convert.ToBase64String(hash);
+    }
+
+    private static bool VerifyHash(Guid referenceId, string otpCode, string storedHash)
+    {
+        byte[] expected = Convert.FromBase64String(HashOtp(referenceId, otpCode));
+        try
+        {
+            byte[] actual = Convert.FromBase64String(storedHash);
+            return CryptographicOperations.FixedTimeEquals(expected, actual);
+        }
+        catch (FormatException)
+        {
+            return false;
+        }
     }
 }

@@ -20,7 +20,7 @@ internal static class AdminRules
         => rule.Must(d => d != default && d <= DateOnly.FromDateTime(IndianStandardTime.Now) && d.Year >= 1900).WithMessage("Date of birth is not valid.");
 
     public static IRuleBuilderOptions<T, string> OtpCode<T>(this IRuleBuilder<T, string> rule)
-        => rule.NotEmpty().WithMessage("OTP is required.").Matches("^[0-9]{4,8}$").WithMessage("OTP must be 4 to 8 digits.");
+        => rule.NotEmpty().WithMessage("OTP is required.").Matches(@"^\d{6}$").WithMessage("OTP must be 6 digits.");
 
     /// <summary>Sign-in checks the shape only: a malformed password is invalid input, not a counted attempt. Complexity is enforced when one is chosen.</summary>
     public static IRuleBuilderOptions<T, string> EnteredPassword<T>(this IRuleBuilder<T, string> rule)
@@ -94,4 +94,57 @@ public class AdminRefreshRequestValidator : AbstractValidator<AdminRefreshReques
 public class AdminLogoutRequestValidator : AbstractValidator<AdminLogoutRequestDto>
 {
     public AdminLogoutRequestValidator() => RuleFor(x => x.RefreshToken).NotEmpty().WithMessage("Refresh token is required.").MaximumLength(200).WithMessage("Refresh token is not valid.");
+}
+
+public class AdminPasswordResetOtpRequestValidator : AbstractValidator<AdminPasswordResetOtpRequestDto>
+{
+    public AdminPasswordResetOtpRequestValidator()
+    {
+        RuleFor(x => x.CurrentPassword).EnteredPassword();
+    }
+}
+
+public class AdminPasswordResetVerifyOtpRequestValidator : AbstractValidator<AdminPasswordResetVerifyOtpRequestDto>
+{
+    public AdminPasswordResetVerifyOtpRequestValidator()
+    {
+        RuleFor(x => x.OtpReferenceId).NotEmpty().WithMessage("OTP reference is required.");
+        RuleFor(x => x.OtpCode).OtpCode();
+    }
+}
+
+public class AdminPasswordResetConfirmRequestValidator : AbstractValidator<AdminPasswordResetConfirmRequestDto>
+{
+    public AdminPasswordResetConfirmRequestValidator()
+    {
+        RuleFor(x => x.ResetToken).NotEmpty().WithMessage("Reset token is required.").MaximumLength(200).WithMessage("Reset token is not valid.");
+        RuleFor(x => x.NewPassword).Custom((password, context) =>
+        {
+            string? violation = AdminPasswordPolicy.Violation(password, string.Empty);
+            if (violation != null) context.AddFailure(violation);
+        });
+        RuleFor(x => x.ConfirmPassword).Equal(x => x.NewPassword).WithMessage("Passwords do not match.");
+    }
+}
+
+public class AdminForgotPasswordOtpRequestValidator : AbstractValidator<AdminForgotPasswordOtpRequestDto>
+{
+    public AdminForgotPasswordOtpRequestValidator()
+    {
+        RuleFor(x => x.NsgNumber).NsgNumber();
+        RuleFor(x => x.MobileNumber).PisMobile();
+        RuleFor(x => x.DateOfBirth).BirthDate();
+    }
+}
+
+public class AdminForgotPasswordVerifyOtpRequestValidator : AbstractValidator<AdminForgotPasswordVerifyOtpRequestDto>
+{
+    public AdminForgotPasswordVerifyOtpRequestValidator()
+    {
+        RuleFor(x => x.NsgNumber).NsgNumber();
+        RuleFor(x => x.MobileNumber).PisMobile();
+        RuleFor(x => x.DateOfBirth).BirthDate();
+        RuleFor(x => x.OtpReferenceId).NotEmpty().WithMessage("OTP reference is required.");
+        RuleFor(x => x.OtpCode).OtpCode();
+    }
 }

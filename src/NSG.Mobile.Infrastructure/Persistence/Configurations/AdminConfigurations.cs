@@ -118,3 +118,27 @@ public class AdminProfileConfiguration : IEntityTypeConfiguration<AdminProfile>
         builder.HasIndex(p => p.NsgNumber).IsUnique().HasDatabaseName("ix_admin_profiles_nsg_number");
     }
 }
+
+/// <summary>Table <c>admin_password_reset_grants</c>: short-lived, single-use reset tokens (hash only). Foreign key to <c>admin_profiles</c> (Restrict).</summary>
+public class AdminPasswordResetGrantConfiguration : IEntityTypeConfiguration<AdminPasswordResetGrant>
+{
+    public void Configure(EntityTypeBuilder<AdminPasswordResetGrant> builder)
+    {
+        builder.ToTable("admin_password_reset_grants");
+
+        builder.HasKey(g => g.Id);
+        builder.Property(g => g.Id).HasColumnType("bigint").ValueGeneratedOnAdd();
+
+        builder.Property(g => g.AdminProfileId).IsRequired().HasColumnType("bigint");
+        builder.Property(g => g.TokenHash).IsRequired().HasMaxLength(100);
+        builder.Property(g => g.ExpiresAtIst).IsRequired().HasColumnType("datetime(6)");
+        builder.Property(g => g.UsedAtIst).HasColumnType("datetime(6)");
+        builder.Property(g => g.CreatedAtIst).IsRequired().HasColumnType("datetime(6)");
+        builder.Property(g => g.CreatedByIp).HasMaxLength(45);
+
+        builder.HasOne<AdminProfile>().WithMany().HasForeignKey(g => g.AdminProfileId).OnDelete(DeleteBehavior.Restrict);
+
+        builder.HasIndex(g => g.TokenHash).IsUnique().HasDatabaseName("ix_admin_password_reset_grants_token_hash");
+        builder.HasIndex(g => new { g.AdminProfileId, g.UsedAtIst }).HasDatabaseName("ix_admin_password_reset_grants_admin_profile_id_used_at_ist");
+    }
+}

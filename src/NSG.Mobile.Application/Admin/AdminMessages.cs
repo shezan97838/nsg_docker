@@ -33,6 +33,10 @@ public static class AdminMessages
     public const string SessionRefreshed = "Session refreshed.";
     public const string LoggedOut = "You have been signed out.";
     public const string ProfileRetrieved = "Admin profile retrieved successfully.";
+    public const string PasswordResetOtpVerified = "OTP verified. You may now set your new password.";
+    public const string PasswordResetSuccess = "Password changed successfully. Please sign in again.";
+    public const string PasswordResetTokenInvalid = "Invalid or expired password reset token.";
+    public const string PasswordSameAsCurrent = "New password must be different from your current password.";
 
     public const string PersonnelNotFound = "No active personnel record matches the NSG number, mobile number and date of birth provided.";
     public const string AccountExists = "An admin account already exists for this NSG number.";

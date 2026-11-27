@@ -129,14 +129,10 @@ public class AdminAuthService : IAdminAuthService
         DateTime now = Now();
         if (!verified.Success)
         {
-            // A wrong OTP counts like a wrong password, so a stolen password cannot be used to guess OTPs without limit.
-            FailedLoginState state = await _profiles.RegisterFailedLoginAsync(profile.Id, _settings.MaxFailedAttempts, TimeSpan.FromMinutes(_settings.LockoutMinutes), now, cancellationToken);
             await _audit.LogAsync(AuditAction.OtpFailed, DomainConstants.AuditResults.Failure, entityType: nameof(OtpRequest), entityId: request.OtpReferenceId.ToString(),
                 ipAddress: ipAddress, correlationId: _currentUser.CorrelationId,
                 additionalData: AdminSupport.Audit(("flow", "AdminLogin"), ("errorCode", verified.ErrorCode)), cancellationToken: cancellationToken);
-            return state.LockedUntilIst > now
-                ? Result.Failure<AdminLoginResponseDto>(ApiErrorCodes.AccountLocked, AdminMessages.AccountLocked)
-                : Result.Failure<AdminLoginResponseDto>(verified.ErrorCode ?? ApiErrorCodes.OtpInvalid, verified.ErrorMessage ?? "OTP verification failed.");
+            return Result.Failure<AdminLoginResponseDto>(verified.ErrorCode ?? ApiErrorCodes.OtpInvalid, verified.ErrorMessage ?? "OTP verification failed.");
         }
 
         await _profiles.RecordSuccessfulLoginAsync(profile.Id, now, cancellationToken);
@@ -198,9 +194,9 @@ public class AdminAuthService : IAdminAuthService
 
     public async Task<Result<AdminProfileSummaryDto>> GetMeAsync(long adminProfileId, CancellationToken cancellationToken = default)
     {
-        AdminProfile? profile = await _profiles.GetByIdAsync(adminProfileId, cancellationToken);
-        return IsAllowedIn(profile)
-            ? Result.Success(profile!.ToSummary())
+        AdminAccountRow? row = await _profiles.GetRowByIdAsync(adminProfileId, cancellationToken);
+        return IsAllowedIn(row?.Profile)
+            ? Result.Success(row!.ToSummary())
             : Result.Failure<AdminProfileSummaryDto>(ApiErrorCodes.Unauthorized, AdminMessages.SessionInvalid);
     }
 

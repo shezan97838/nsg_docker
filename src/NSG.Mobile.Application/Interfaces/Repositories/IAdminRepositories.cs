@@ -51,6 +51,22 @@ public interface IAdminProfileRepository
     Task ClearExpiredLockoutAsync(long id, DateTime nowIst, CancellationToken cancellationToken = default);
 
     Task RecordSuccessfulLoginAsync(long id, DateTime nowIst, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// In one transaction: consumes the password-reset grant, updates the password hash, and clears failed attempts/lockout.
+    /// Returns false (without consuming the grant) if the grant is invalid/expired/already used or the profile is no longer active.
+    /// </summary>
+    Task<bool> ResetPasswordWithGrantAsync(long adminProfileId, string passwordHash, long grantId, DateTime nowIst, CancellationToken cancellationToken = default);
+}
+
+/// <summary>Data access for <c>admin_password_reset_grants</c>. Grants are single-use and stored as SHA-256 hashes.</summary>
+public interface IAdminPasswordResetGrantRepository
+{
+    /// <summary>Invalidates any prior unused reset grants for the profile and stores the new grant in one transaction.</summary>
+    Task IssueGrantAsync(AdminPasswordResetGrant grant, DateTime nowIst, CancellationToken cancellationToken = default);
+
+    /// <summary>Untracked grant by SHA-256 token hash; null when absent.</summary>
+    Task<AdminPasswordResetGrant?> GetByTokenHashAsync(string tokenHash, CancellationToken cancellationToken = default);
 }
 
 /// <summary>Read access to the six fixed roles. Nothing here writes <c>admin_roles</c>.</summary>

@@ -25,6 +25,16 @@ internal static class ExpectedDatabaseSchema
             "updated_at_ist|datetime(6)|NULL",
             "updated_by|bigint|NULL",
         },
+        ["admin_password_reset_grants"] = new[]
+        {
+            "id|bigint|NOT NULL",
+            "admin_profile_id|bigint|NOT NULL",
+            "token_hash|varchar(100)|NOT NULL",
+            "expires_at_ist|datetime(6)|NOT NULL",
+            "used_at_ist|datetime(6)|NULL",
+            "created_at_ist|datetime(6)|NOT NULL",
+            "created_by_ip|varchar(45)|NULL",
+        },
         ["admin_refresh_tokens"] = new[]
         {
             "id|bigint|NOT NULL",
@@ -404,8 +414,11 @@ internal static class ExpectedDatabaseSchema
             "purpose|int|NOT NULL",
             "attempt_count|int|NOT NULL",
             "is_verified|tinyint(1)|NOT NULL",
+            "is_invalidated|tinyint(1)|NOT NULL",
             "expires_at_ist|datetime(6)|NOT NULL",
             "verified_at_ist|datetime(6)|NULL",
+            "invalidated_at_ist|datetime(6)|NULL",
+            "locked_until_ist|datetime(6)|NULL",
             "created_at_ist|datetime(6)|NOT NULL",
         },
         ["parent_department_ranks"] = new[]

@@ -48,6 +48,7 @@ public static class DependencyInjection
         services.AddScoped<IAdminAccountService, AdminAccountService>();
         services.AddScoped<IAdminActivationService, AdminActivationService>();
         services.AddScoped<IAdminAuthService, AdminAuthService>();
+        services.AddScoped<IAdminPasswordResetService, AdminPasswordResetService>();
         services.AddScoped<IAdminBootstrapService, AdminBootstrapService>();
         services.AddScoped<GrievanceDocumentAccess>();
         services.AddScoped<IGrievanceService, GrievanceService>();

@@ -57,11 +57,32 @@ public class DemoOtpTests
 
     private sealed class InMemoryOtpRepository : IOtpRequestRepository
     {
+        private readonly SemaphoreSlim _gate = new(1, 1);
         public List<OtpRequest> Requests { get; } = new();
         public Task<OtpRequest?> GetByReferenceIdAsync(Guid referenceId, CancellationToken cancellationToken = default) => Task.FromResult(Requests.FirstOrDefault(o => o.ReferenceId == referenceId));
         public Task<OtpRequest?> GetLatestByMobileAndPurposeAsync(string normalizedMobileNumber, OtpPurpose purpose, CancellationToken cancellationToken = default)
             => Task.FromResult(Requests.Where(o => o.MobileNumber == normalizedMobileNumber && o.Purpose == purpose).OrderByDescending(o => o.CreatedAt).FirstOrDefault());
-        public Task<int> CountSinceAsync(string normalizedMobileNumber, OtpPurpose purpose, DateTime sinceIst, CancellationToken cancellationToken = default) => Task.FromResult(0);
+        public Task<int> CountSinceAsync(string normalizedMobileNumber, OtpPurpose purpose, DateTime sinceIst, CancellationToken cancellationToken = default)
+            => Task.FromResult(Requests.Count(o => o.MobileNumber == normalizedMobileNumber && o.Purpose == purpose && o.CreatedAt >= sinceIst));
+        public Task<DateTime?> GetOldestCreatedAtSinceAsync(string normalizedMobileNumber, OtpPurpose purpose, DateTime sinceIst, CancellationToken cancellationToken = default)
+            => Task.FromResult(Requests.Where(o => o.MobileNumber == normalizedMobileNumber && o.Purpose == purpose && o.CreatedAt >= sinceIst).OrderBy(o => o.CreatedAt).Select(o => (DateTime?)o.CreatedAt).FirstOrDefault());
+        public Task<DateTime?> GetActiveLockUntilAsync(string normalizedMobileNumber, OtpPurpose purpose, DateTime nowIst, CancellationToken cancellationToken = default)
+            => Task.FromResult(Requests.Where(o => o.MobileNumber == normalizedMobileNumber && o.Purpose == purpose && o.LockedUntil != null && o.LockedUntil > nowIst).Select(o => o.LockedUntil).DefaultIfEmpty().Max());
+        public Task InvalidateActiveOtpsAsync(string normalizedMobileNumber, OtpPurpose purpose, DateTime invalidatedAtIst, CancellationToken cancellationToken = default)
+        {
+            foreach (OtpRequest r in Requests.Where(o => o.MobileNumber == normalizedMobileNumber && o.Purpose == purpose && !o.IsVerified && !o.IsInvalidated && o.ExpiresAt > invalidatedAtIst))
+            {
+                r.IsInvalidated = true;
+                r.InvalidatedAt = invalidatedAtIst;
+            }
+            return Task.CompletedTask;
+        }
+        public async Task<T> ExecuteAtomicAsync<T>(string normalizedMobileNumber, OtpPurpose purpose, Func<CancellationToken, Task<T>> operation, CancellationToken cancellationToken = default)
+        {
+            await _gate.WaitAsync(cancellationToken);
+            try { return await operation(cancellationToken); }
+            finally { _gate.Release(); }
+        }
         public Task AddAsync(OtpRequest otpRequest, CancellationToken cancellationToken = default) { Requests.Add(otpRequest); return Task.CompletedTask; }
         public Task UpdateAsync(OtpRequest otpRequest, CancellationToken cancellationToken = default) => Task.CompletedTask;
     }
@@ -105,6 +126,7 @@ public class DemoOtpTests
 
         // Single use + purpose isolation.
         store.Requests[0].CreatedAt = IndianStandardTime.Now.AddSeconds(-(defaults.OtpResendCooldownSeconds + 1));   // step past the resend cooldown
+        store.Requests[0].LockedUntil = null;   // clear the 15-minute lock from the 5 wrong attempts above
         OtpGenerationResult second = await service.GenerateAndSendAsync(Mobile, OtpPurpose.Registration);
         Assert.False((await service.VerifyAsync(second.ReferenceId!.Value, "123456", OtpPurpose.PasswordReset)).Success);
         Assert.True((await service.VerifyAsync(second.ReferenceId.Value, "123456", OtpPurpose.Registration)).Success);

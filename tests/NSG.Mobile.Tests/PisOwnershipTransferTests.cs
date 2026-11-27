@@ -37,6 +37,7 @@ public class PisOwnershipTransferTests
         public Task<FailedLoginState> RegisterFailedLoginAsync(long id, int maxAttempts, TimeSpan lockoutDuration, DateTime nowIst, CancellationToken ct = default) => throw new NotSupportedException();
         public Task ClearExpiredLockoutAsync(long id, DateTime nowIst, CancellationToken ct = default) => throw new NotSupportedException();
         public Task RecordSuccessfulLoginAsync(long id, DateTime nowIst, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<bool> ResetPasswordWithGrantAsync(long adminProfileId, string passwordHash, long grantId, DateTime nowIst, CancellationToken ct = default) => throw new NotSupportedException();
     }
 
     /// <summary>Mirrors <c>PisOwnershipRepository</c>: finds the person, no-ops for the current owner, re-checks the target, changes only assigned_to, appends history.</summary>

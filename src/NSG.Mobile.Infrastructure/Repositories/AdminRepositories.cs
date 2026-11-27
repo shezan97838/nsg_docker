@@ -157,6 +157,67 @@ public class AdminProfileRepository : IAdminProfileRepository
                 .SetProperty(p => p.FailedLoginAttempts, 0)
                 .SetProperty(p => p.LockoutEndIst, (DateTime?)null)
                 .SetProperty(p => p.LastLoginAtIst, (DateTime?)nowIst), cancellationToken);
+
+    public async Task<bool> ResetPasswordWithGrantAsync(long adminProfileId, string passwordHash, long grantId, DateTime nowIst, CancellationToken cancellationToken = default)
+    {
+        var strategy = _context.Database.CreateExecutionStrategy();
+        return await strategy.ExecuteAsync(async () =>
+        {
+            await using var transaction = await _context.Database.BeginTransactionAsync(cancellationToken);
+
+            int consumed = await _context.AdminPasswordResetGrants
+                .Where(g => g.Id == grantId && g.AdminProfileId == adminProfileId && g.UsedAtIst == null && g.ExpiresAtIst > nowIst)
+                .ExecuteUpdateAsync(s => s.SetProperty(g => g.UsedAtIst, (DateTime?)nowIst), cancellationToken);
+            if (consumed != 1)
+            {
+                await transaction.RollbackAsync(cancellationToken);
+                return false;
+            }
+
+            int updated = await _context.AdminProfiles
+                .Where(p => p.Id == adminProfileId && p.IsActive && p.ActivationStatus == AdminActivationStatus.Active)
+                .ExecuteUpdateAsync(s => s
+                    .SetProperty(p => p.PasswordHash, passwordHash)
+                    .SetProperty(p => p.FailedLoginAttempts, 0)
+                    .SetProperty(p => p.LockoutEndIst, (DateTime?)null)
+                    .SetProperty(p => p.UpdatedAtIst, (DateTime?)nowIst)
+                    .SetProperty(p => p.UpdatedBy, (long?)adminProfileId), cancellationToken);
+            if (updated != 1)
+            {
+                await transaction.RollbackAsync(cancellationToken);
+                return false;
+            }
+
+            await transaction.CommitAsync(cancellationToken);
+            return true;
+        });
+    }
+}
+
+public class AdminPasswordResetGrantRepository : IAdminPasswordResetGrantRepository
+{
+    private readonly AppDbContext _context;
+
+    public AdminPasswordResetGrantRepository(AppDbContext context) => _context = context;
+
+    public async Task IssueGrantAsync(AdminPasswordResetGrant grant, DateTime nowIst, CancellationToken cancellationToken = default)
+    {
+        var strategy = _context.Database.CreateExecutionStrategy();
+        await strategy.ExecuteAsync(async () =>
+        {
+            await using var transaction = await _context.Database.BeginTransactionAsync(cancellationToken);
+            await _context.AdminPasswordResetGrants
+                .Where(g => g.AdminProfileId == grant.AdminProfileId && g.UsedAtIst == null)
+                .ExecuteUpdateAsync(s => s.SetProperty(g => g.UsedAtIst, (DateTime?)nowIst), cancellationToken);
+
+            _context.AdminPasswordResetGrants.Add(grant);
+            await _context.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+        });
+    }
+
+    public async Task<AdminPasswordResetGrant?> GetByTokenHashAsync(string tokenHash, CancellationToken cancellationToken = default)
+        => await _context.AdminPasswordResetGrants.AsNoTracking().FirstOrDefaultAsync(g => g.TokenHash == tokenHash, cancellationToken);
 }
 
 public class AdminRefreshTokenRepository : IAdminRefreshTokenRepository

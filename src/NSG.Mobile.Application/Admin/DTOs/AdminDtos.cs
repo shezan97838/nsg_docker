@@ -51,6 +51,42 @@ public class AdminLoginVerifyRequestDto : AdminLoginRequestDto
 public class AdminRefreshRequestDto { public string RefreshToken { get; set; } = string.Empty; }
 public class AdminLogoutRequestDto { public string RefreshToken { get; set; } = string.Empty; }
 
+/// <summary>Step 1 of authenticated admin password reset: verify current password and send OTP to PIS-registered mobile.</summary>
+public class AdminPasswordResetOtpRequestDto
+{
+    public string CurrentPassword { get; set; } = string.Empty;
+}
+
+/// <summary>Step 2 of authenticated admin password reset: verify the OTP and obtain a short-lived reset token.</summary>
+public class AdminPasswordResetVerifyOtpRequestDto
+{
+    public Guid OtpReferenceId { get; set; }
+    public string OtpCode { get; set; } = string.Empty;
+}
+
+/// <summary>Step 3 of authenticated or public admin password reset: consume the reset token and set the new password.</summary>
+public class AdminPasswordResetConfirmRequestDto
+{
+    public string ResetToken { get; set; } = string.Empty;
+    public string NewPassword { get; set; } = string.Empty;
+    public string ConfirmPassword { get; set; } = string.Empty;
+}
+
+/// <summary>Step 1 of public admin forgot-password: verify NSG number, PIS mobile and DOB, then send OTP.</summary>
+public class AdminForgotPasswordOtpRequestDto
+{
+    public string NsgNumber { get; set; } = string.Empty;
+    public string MobileNumber { get; set; } = string.Empty;
+    public DateOnly DateOfBirth { get; set; }
+}
+
+/// <summary>Step 2 of public admin forgot-password: verify identity and OTP to obtain a short-lived reset token.</summary>
+public class AdminForgotPasswordVerifyOtpRequestDto : AdminForgotPasswordOtpRequestDto
+{
+    public Guid OtpReferenceId { get; set; }
+    public string OtpCode { get; set; } = string.Empty;
+}
+
 // ─── Responses ───
 
 public class AdminRoleDto
@@ -91,6 +127,7 @@ public class AdminProfileSummaryDto
 {
     public long Id { get; set; }
     public string NsgNumber { get; set; } = string.Empty;
+    public string? FullName { get; set; }
     public string RoleCode { get; set; } = string.Empty;
     public string RoleName { get; set; } = string.Empty;
 }
@@ -103,4 +140,11 @@ public class AdminLoginResponseDto
     public string RefreshToken { get; set; } = string.Empty;
     public DateTimeOffset RefreshTokenExpiresAt { get; set; }
     public AdminProfileSummaryDto Profile { get; set; } = new();
+}
+
+/// <summary>Step 2 result of authenticated admin password reset: short-lived, single-use reset authorization token.</summary>
+public class AdminPasswordResetVerifiedDto
+{
+    public string ResetToken { get; set; } = string.Empty;
+    public DateTimeOffset ExpiresAt { get; set; }
 }
