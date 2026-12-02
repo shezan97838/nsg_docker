@@ -94,9 +94,7 @@ public class DgMessagesController : ControllerBase
     /// </summary>
    
     [HttpPost("admin/dg-messages")]
-    // TEMPORARY: anonymous so messages can be managed from Swagger without logging in. Restore the [Authorize] line below and remove [AllowAnonymous].
-    [AllowAnonymous]
-    // [Authorize(Policy = DomainConstants.Policies.RequireMediaCellAdmin)]
+    [Authorize(Policy = DomainConstants.Policies.RequireMediaCellAdmin)]
     [Consumes("multipart/form-data")]
     [RequestSizeLimit(MaxRequestBytes)]
     [OversizedUploadIsBadRequest]
@@ -119,9 +117,7 @@ public class DgMessagesController : ControllerBase
     /// without one the existing image is kept. The replaced object is removed from storage.
     /// </summary>
     [HttpPut("admin/dg-messages/{id:int}")]
-    // TEMPORARY: anonymous so messages can be managed from Swagger without logging in. Restore the [Authorize] line below and remove [AllowAnonymous].
-    [AllowAnonymous]
-    // [Authorize(Policy = DomainConstants.Policies.RequireMediaCellAdmin)]
+    [Authorize(Policy = DomainConstants.Policies.RequireMediaCellAdmin)]
     [Consumes("multipart/form-data")]
     [RequestSizeLimit(MaxRequestBytes)]
     [OversizedUploadIsBadRequest]
@@ -140,9 +136,7 @@ public class DgMessagesController : ControllerBase
 
     /// <summary>Soft-delete a DG message (<c>is_deleted</c>). The row and its image stay; repeating the request answers "already deleted".</summary>
     [HttpDelete("admin/dg-messages/{id:int}")]
-    // TEMPORARY: anonymous so messages can be managed from Swagger without logging in. Restore the [Authorize] line below and remove [AllowAnonymous].
-    [AllowAnonymous]
-    // [Authorize(Policy = DomainConstants.Policies.RequireMediaCellAdmin)]
+    [Authorize(Policy = DomainConstants.Policies.RequireMediaCellAdmin)]
     [ProducesResponseType(typeof(ApiMessageResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]

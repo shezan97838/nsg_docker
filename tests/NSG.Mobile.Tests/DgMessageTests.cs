@@ -427,21 +427,19 @@ public class DgMessageTests
     private static MethodInfo Action(string name) => typeof(DgMessagesController).GetMethod(name)!;
 
     [Fact]
-    public void Reads_keep_the_mobile_profile_policy_and_the_admin_writes_are_TEMPORARILY_anonymous()
+    public void Reads_keep_the_mobile_profile_policy_and_all_admin_endpoints_require_media_cell_admin()
     {
         Assert.Null(typeof(DgMessagesController).GetCustomAttribute<AllowAnonymousAttribute>());
-        // TEMPORARY: when [Authorize(RequireMediaCellAdmin)] is restored on the writes, assert the policy here again and drop the anonymous check.
-        foreach (string name in new[] { nameof(DgMessagesController.Create), nameof(DgMessagesController.Update), nameof(DgMessagesController.Delete) })
-        {
-            Assert.NotNull(Action(name).GetCustomAttribute<AllowAnonymousAttribute>());
-            Assert.Null(Action(name).GetCustomAttribute<AuthorizeAttribute>());
-        }
         foreach (string name in new[] { nameof(DgMessagesController.GetActive), nameof(DgMessagesController.GetImage) })
         {
             Assert.Equal(DomainConstants.Policies.RequireMobileProfile, Action(name).GetCustomAttribute<AuthorizeAttribute>()!.Policy);
             Assert.Null(Action(name).GetCustomAttribute<AllowAnonymousAttribute>());
         }
-        foreach (string name in new[] { nameof(DgMessagesController.GetAll), nameof(DgMessagesController.GetAdminImage) })
+        foreach (string name in new[]
+        {
+            nameof(DgMessagesController.GetAll), nameof(DgMessagesController.GetAdminImage),
+            nameof(DgMessagesController.Create), nameof(DgMessagesController.Update), nameof(DgMessagesController.Delete)
+        })
         {
             Assert.Equal(DomainConstants.Policies.RequireMediaCellAdmin, Action(name).GetCustomAttribute<AuthorizeAttribute>()!.Policy);
             Assert.Null(Action(name).GetCustomAttribute<AllowAnonymousAttribute>());
