@@ -138,17 +138,78 @@ public class OtpService : IOtpService
         }
 
         // Send OTP via the SMS gateway. A failure is a failure: there is deliberately no fallback to the demo code.
-        var smsResult = await _smsService.SendOtpAsync(normalizedMobileNumber, otpCode, cancellationToken: cancellationToken);
+        // Only confirmed definite failures roll back the newly created OTP record; uncertain outcomes and post-transmission
+        // exceptions retain the OTP record, cooldown, and quota so a delivered SMS can still be verified.
+        SmsSendResult smsResult;
+        try
+        {
+            smsResult = await _smsService.SendOtpAsync(normalizedMobileNumber, otpCode, cancellationToken: cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "SMS sending threw an exception for OTP purpose {Purpose}, reference {ReferenceId}; delivery outcome uncertain, OTP record retained.", purpose, createdRequest!.ReferenceId);
+            return new OtpGenerationResult(
+                false,
+                createdRequest.ReferenceId,
+                ApiErrorCodes.OtpSendFailed,
+                "SMS delivery status is uncertain. If you receive the OTP, you may verify it; otherwise please try again shortly.",
+                createdRequest.ExpiresAt,
+                IsUncertain: true);
+        }
+
         if (!smsResult.Success)
         {
-            _logger.LogError("SMS sending failed for OTP purpose {Purpose}: {Error}", purpose, smsResult.ErrorMessage);
+            if (smsResult.EffectiveOutcome == SmsSendOutcome.Uncertain)
+            {
+                // Uncertain outcome (e.g., timeout or 5xx after request may have reached NIC): retain the OTP record,
+                // cooldown, and hourly quota so a user who receives the SMS can still verify it.
+                _logger.LogWarning(
+                    "SMS gateway outcome uncertain for OTP purpose {Purpose}, reference {ReferenceId}: {Error}. OTP record retained.",
+                    purpose,
+                    createdRequest!.ReferenceId,
+                    smsResult.ErrorMessage);
+                return new OtpGenerationResult(
+                    false,
+                    createdRequest.ReferenceId,
+                    ApiErrorCodes.OtpSendFailed,
+                    "SMS delivery status is uncertain. If you receive the OTP, you may verify it; otherwise please try again shortly.",
+                    createdRequest.ExpiresAt,
+                    IsUncertain: true);
+            }
+
+            _logger.LogError("SMS sending failed for OTP purpose {Purpose}, reference {ReferenceId}: {Error}", purpose, createdRequest!.ReferenceId, smsResult.ErrorMessage);
+            await RollbackFailedOtpAsync(normalizedMobileNumber, purpose, createdRequest.ReferenceId);
             return new OtpGenerationResult(false, null, ApiErrorCodes.OtpSendFailed, "Failed to send OTP via SMS.");
         }
 
-        // Do NOT log the OTP value
-        _logger.LogInformation("OTP sent successfully for purpose {Purpose}, reference {ReferenceId}", purpose, createdRequest!.ReferenceId);
+        // Do NOT log the OTP value or mobile number
+        _logger.LogInformation(
+            "OTP accepted by SMS gateway for purpose {Purpose}, reference {ReferenceId}, requestId {ProviderRequestId}",
+            purpose,
+            createdRequest!.ReferenceId,
+            smsResult.MessageId ?? "unavailable");
 
         return new OtpGenerationResult(true, createdRequest.ReferenceId, ExpiresAtIst: createdRequest.ExpiresAt);
+    }
+
+    private async Task RollbackFailedOtpAsync(string normalizedMobileNumber, OtpPurpose purpose, Guid referenceId)
+    {
+        try
+        {
+            await _otpRepository.ExecuteAtomicAsync(
+                normalizedMobileNumber,
+                purpose,
+                async ct =>
+                {
+                    await _otpRepository.DeleteByReferenceIdAsync(referenceId, ct);
+                    return true;
+                },
+                CancellationToken.None);
+        }
+        catch (Exception rollbackEx)
+        {
+            _logger.LogError(rollbackEx, "Failed to roll back OTP record {ReferenceId} after SMS send failure for purpose {Purpose}", referenceId, purpose);
+        }
     }
 
     public async Task<OtpVerificationResult> VerifyAsync(

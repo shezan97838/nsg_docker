@@ -85,6 +85,11 @@ public class DemoOtpTests
         }
         public Task AddAsync(OtpRequest otpRequest, CancellationToken cancellationToken = default) { Requests.Add(otpRequest); return Task.CompletedTask; }
         public Task UpdateAsync(OtpRequest otpRequest, CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task DeleteByReferenceIdAsync(Guid referenceId, CancellationToken cancellationToken = default)
+        {
+            Requests.RemoveAll(o => o.ReferenceId == referenceId);
+            return Task.CompletedTask;
+        }
     }
 
     private static (OtpService Service, InMemoryOtpRepository Store, CountingSms Sms, CapturingLogger<OtpService> Log) Build(
@@ -209,9 +214,17 @@ public class DemoOtpTests
     [InlineData("", false)]
     [InlineData(null, false)]
     [InlineData("Staging", false)]
+    public void Demo_mode_is_refused_in_production_and_unapproved_non_development_environments(string? environment, bool allowFlag)
+        => Assert.Throws<InvalidOperationException>(() =>
+            OtpModeGuard.EnsureAllowed(new OtpOptions { Mode = OtpMode.Demo, AllowDemoOutsideDevelopment = allowFlag }, environment));
+
+    [Theory]
     [InlineData("Development", false)]
+    [InlineData("UAT", false)]
+    [InlineData("uat", false)]
     [InlineData("Demo", true)]
-    public void Demo_mode_is_allowed_in_every_environment_by_owner_decision(string? environment, bool allowFlag)
+    [InlineData("Staging", true)]
+    public void Demo_mode_is_allowed_in_development_uat_and_explicitly_approved_non_production(string? environment, bool allowFlag)
         => OtpModeGuard.EnsureAllowed(new OtpOptions { Mode = OtpMode.Demo, AllowDemoOutsideDevelopment = allowFlag }, environment);
 
     [Theory]
@@ -223,9 +236,9 @@ public class DemoOtpTests
         => OtpModeGuard.EnsureAllowed(new OtpOptions { Mode = OtpMode.Sms }, environment);
 
     [Fact]
-    public void The_service_can_be_built_in_production_in_demo_mode()
+    public void The_service_cannot_be_built_in_production_in_demo_mode()
     {
-        Assert.NotNull(Build(OtpMode.Demo, "Production").Service);
+        Assert.Throws<InvalidOperationException>(() => Build(OtpMode.Demo, "Production"));
     }
 
     [Fact]

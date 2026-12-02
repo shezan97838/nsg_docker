@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Configuration;
+using NSG.Mobile.Infrastructure.Options;
 
 namespace NSG.Mobile.Infrastructure.Security;
 
@@ -12,7 +13,7 @@ public static class StartupSecretsValidator
     private const string PlaceholderPrefix = "REPLACE_";
     private const int MinJwtSecretBytes = 32;
 
-    public static void EnsureValid(IConfiguration configuration)
+    public static void EnsureValid(IConfiguration configuration, string? environmentName = null)
     {
         string jwt = configuration["Jwt:Secret"] ?? string.Empty;
         if (string.IsNullOrWhiteSpace(jwt) || jwt.StartsWith(PlaceholderPrefix, StringComparison.Ordinal))
@@ -24,6 +25,41 @@ public static class StartupSecretsValidator
         RequireSet(configuration, "Jwt:Audience");
 
         RequireBase64(configuration, "Encryption:Key", exactBytes: 32);
+
+        if (string.Equals(environmentName, "Production", StringComparison.OrdinalIgnoreCase))
+        {
+            OtpOptions otp = configuration.GetSection(OtpOptions.SectionName).Get<OtpOptions>() ?? new OtpOptions();
+            if (otp.Mode == OtpMode.Sms)
+            {
+                ValidateProductionSmsConfiguration(configuration);
+            }
+        }
+    }
+
+    private static void ValidateProductionSmsConfiguration(IConfiguration configuration)
+    {
+        string baseUrl = configuration["Sms:BaseUrl"] ?? string.Empty;
+        if (!Uri.TryCreate(baseUrl, UriKind.Absolute, out Uri? uri) || !string.Equals(uri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("Sms:BaseUrl must be a valid HTTPS URL when Otp:Mode=Sms in Production.");
+
+        RequireSet(configuration, "Sms:Username");
+        RequireSet(configuration, "Sms:Pin");
+
+        string signature = configuration["Sms:Signature"] ?? string.Empty;
+        string senderId = configuration["Sms:SenderId"] ?? string.Empty;
+        if (string.IsNullOrWhiteSpace(signature) && string.IsNullOrWhiteSpace(senderId))
+            throw new InvalidOperationException("Sms:Signature (or Sms:SenderId) is not configured.");
+
+        RequireSet(configuration, "Sms:DltEntityId");
+
+        string dltTemplateId = configuration["Sms:DltTemplateId"] ?? string.Empty;
+        string templateId = configuration["Sms:TemplateId"] ?? string.Empty;
+        if (string.IsNullOrWhiteSpace(dltTemplateId) && string.IsNullOrWhiteSpace(templateId))
+            throw new InvalidOperationException("Sms:DltTemplateId (or Sms:TemplateId) is not configured.");
+
+        string messageTemplate = configuration["Sms:MessageTemplate"] ?? SmsOptions.DefaultMessageTemplate;
+        if (string.IsNullOrWhiteSpace(messageTemplate) || !messageTemplate.Contains("{OTP}", StringComparison.Ordinal))
+            throw new InvalidOperationException("Sms:MessageTemplate must contain the '{OTP}' placeholder.");
     }
 
     private static void RequireSet(IConfiguration configuration, string key)

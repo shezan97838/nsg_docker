@@ -17,5 +17,6 @@ public interface IOtpService
 }
 
 /// <param name="IsDemo">True when the OTP is the fixed demonstration code and no SMS was sent.</param>
-public record OtpGenerationResult(bool Success, Guid? ReferenceId, string? ErrorCode = null, string? ErrorMessage = null, DateTime? ExpiresAtIst = null, bool IsDemo = false);
+/// <param name="IsUncertain">True when SMS gateway delivery status is uncertain and the OTP record was retained so the user can still verify if received.</param>
+public record OtpGenerationResult(bool Success, Guid? ReferenceId, string? ErrorCode = null, string? ErrorMessage = null, DateTime? ExpiresAtIst = null, bool IsDemo = false, bool IsUncertain = false);
 public record OtpVerificationResult(bool Success, string? ErrorCode = null, string? ErrorMessage = null);

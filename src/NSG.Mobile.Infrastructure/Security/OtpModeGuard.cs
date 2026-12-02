@@ -3,20 +3,32 @@ using NSG.Mobile.Infrastructure.Options;
 namespace NSG.Mobile.Infrastructure.Security;
 
 /// <summary>
-/// OTP mode rules. By client/owner decision (2026-10-18) the fixed demo OTP (123456, no SMS) is allowed in every environment,
-/// including Production, and on any database. The former fail-closed restriction (Development / approved Staging only, and a
-/// <c>_demo</c> database name) has been removed on purpose; the methods are kept so callers and the OtpService constructor stay unchanged.
-/// REVERT before the BSNL SMS gateway goes live: set <c>Otp:Mode=Sms</c> and restore the restrictions.
+/// Enforces environment-specific OTP mode rules.
+/// Production must never run in <see cref="OtpMode.Demo"/>; Development and UAT allow Demo mode without extra flags;
+/// other non-Development environments require explicit <see cref="OtpOptions.AllowDemoOutsideDevelopment"/> approval.
 /// </summary>
 public static class OtpModeGuard
 {
-    /// <summary>Demo mode is accepted in every environment (see the class remarks).</summary>
     public static void EnsureAllowed(OtpOptions options, string? environmentName)
     {
+        if (options.Mode != OtpMode.Demo)
+            return;
+
+        if (string.Equals(environmentName, "Production", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException(
+                "Otp:Mode=Demo is forbidden in Production. Configure Otp:Mode=Sms and provide Production SMS gateway configuration.");
+
+        if (!string.Equals(environmentName, "Development", StringComparison.OrdinalIgnoreCase)
+            && !string.Equals(environmentName, "UAT", StringComparison.OrdinalIgnoreCase)
+            && !options.AllowDemoOutsideDevelopment)
+        {
+            throw new InvalidOperationException(
+                $"Otp:Mode=Demo is not allowed in environment '{environmentName ?? "unknown"}' unless Otp:AllowDemoOutsideDevelopment=true is explicitly set.");
+        }
     }
 
-    /// <summary>Demo mode no longer requires a database name ending in <c>_demo</c> (see the class remarks).</summary>
     public static void EnsureDemoDatabase(OtpOptions options, string? environmentName, string? connectionString)
     {
+        EnsureAllowed(options, environmentName);
     }
 }

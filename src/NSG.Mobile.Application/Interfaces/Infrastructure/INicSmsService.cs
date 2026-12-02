@@ -14,4 +14,19 @@ public interface INicSmsService
     Task<SmsSendResult> SendOtpAsync(string mobileNumber, string otpCode, string? templateId = null, CancellationToken cancellationToken = default);
 }
 
-public record SmsSendResult(bool Success, string? MessageId = null, string? ErrorMessage = null);
+public enum SmsSendOutcome
+{
+    /// <summary>Gateway explicitly accepted the request (e.g., API000). Not confirmed handset delivery.</summary>
+    Accepted = 0,
+
+    /// <summary>Definite failure before or at the gateway (invalid config/input, HTTP 4xx/5xx, explicit gateway rejection).</summary>
+    DefiniteFailure = 1,
+
+    /// <summary>Uncertain outcome (e.g., HTTP timeout or transport failure after request may have reached the gateway).</summary>
+    Uncertain = 2
+}
+
+public record SmsSendResult(bool Success, string? MessageId = null, string? ErrorMessage = null, SmsSendOutcome? Outcome = null)
+{
+    public SmsSendOutcome EffectiveOutcome => Outcome ?? (Success ? SmsSendOutcome.Accepted : SmsSendOutcome.DefiniteFailure);
+}

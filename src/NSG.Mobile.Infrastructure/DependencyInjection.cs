@@ -29,14 +29,14 @@ namespace NSG.Mobile.Infrastructure;
 /// </summary>
 public static class DependencyInjection
 {
-    public static IServiceCollection AddInfrastructure(this IServiceCollection services, IConfiguration configuration)
+    public static IServiceCollection AddInfrastructure(this IServiceCollection services, IConfiguration configuration, IHostEnvironment? environment = null)
     {
         services.AddDatabase(configuration);
         services.AddAuthenticationInfrastructure(configuration);
         services.AddCaching(configuration);
         services.AddRepositories();
         services.AddInfrastructureServices();
-        services.AddExternalIntegrations(configuration);
+        services.AddExternalIntegrations(configuration, environment);
 
         return services;
     }
@@ -286,7 +286,7 @@ public static class DependencyInjection
 
     }
 
-    private static void AddExternalIntegrations(this IServiceCollection services, IConfiguration configuration)
+    private static void AddExternalIntegrations(this IServiceCollection services, IConfiguration configuration, IHostEnvironment? environment)
     {
         services.Configure<SmsOptions>(configuration.GetSection(SmsOptions.SectionName));
         services.Configure<FcmOptions>(configuration.GetSection(FcmOptions.SectionName));
@@ -307,8 +307,18 @@ public static class DependencyInjection
         services.AddScoped<ISalarySlipPdfExtractionService, SalarySlipPdfExtractionService>();
         services.AddScoped<ISalarySlipPdfGenerationService, SalarySlipPdfGenerationService>();
 
-        // Placeholder implementations — replace with actual integrations when API contracts are available
-        services.AddScoped<INicSmsService, NicSmsServicePlaceholder>();
+        // Environment-gated SMS provider: real NIC/Gov gateway ONLY in Production with Otp:Mode=Sms.
+        // Development and UAT always use NicSmsServicePlaceholder so they can never call the Production gateway.
+        OtpOptions otpOptions = configuration.GetSection(OtpOptions.SectionName).Get<OtpOptions>() ?? new OtpOptions();
+        if (environment != null && environment.IsProduction() && otpOptions.Mode == OtpMode.Sms)
+        {
+            services.AddHttpClient<NicSmsService>();
+            services.AddScoped<INicSmsService>(sp => sp.GetRequiredService<NicSmsService>());
+        }
+        else
+        {
+            services.AddScoped<INicSmsService, NicSmsServicePlaceholder>();
+        }
         services.AddScoped<IPushNotificationService, FcmPushNotificationServicePlaceholder>();
         services.AddScoped<IHrmsService, HrmsServicePlaceholder>();
         services.AddScoped<IPayrollService, PayrollServicePlaceholder>();

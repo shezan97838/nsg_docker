@@ -414,6 +414,7 @@ public class AdminPasswordResetTests
         public Task<T> ExecuteAtomicAsync<T>(string m, OtpPurpose p, Func<CancellationToken, Task<T>> operation, CancellationToken ct = default) => operation(ct);
         public Task AddAsync(OtpRequest o, CancellationToken ct = default) { Stored[o.ReferenceId] = o; return Task.CompletedTask; }
         public Task UpdateAsync(OtpRequest o, CancellationToken ct = default) => Task.CompletedTask;
+        public Task DeleteByReferenceIdAsync(Guid referenceId, CancellationToken ct = default) { Stored.Remove(referenceId); return Task.CompletedTask; }
     }
 
     private sealed class FakeOtpService : IOtpService

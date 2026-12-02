@@ -69,12 +69,12 @@ public class AdminActivationService : IAdminActivationService
             return Result.Failure<AdminOtpSentDto>(ApiErrorCodes.OtpRateLimited, AdminMessages.OtpRateLimited);
 
         OtpGenerationResult sent = await _otpService.GenerateAndSendAsync(destination, OtpPurpose.AdminActivation, cancellationToken);
-        if (!sent.Success)
+        if (!sent.Success && !(sent.IsUncertain && sent.ReferenceId.HasValue))
             return Result.Failure<AdminOtpSentDto>(sent.ErrorCode ?? ApiErrorCodes.OtpSendFailed, sent.ErrorMessage ?? "Failed to send OTP. Please try again.");
 
         await _audit.LogAsync(AuditAction.OtpRequested, DomainConstants.AuditResults.Success, entityType: nameof(OtpRequest), entityId: sent.ReferenceId?.ToString(),
             ipAddress: ipAddress, correlationId: _currentUser.CorrelationId,
-            additionalData: AdminSupport.Audit(("flow", "AdminActivation"), ("adminProfileId", profile.Id), ("demo", sent.IsDemo)), cancellationToken: cancellationToken);
+            additionalData: AdminSupport.Audit(("flow", "AdminActivation"), ("adminProfileId", profile.Id), ("demo", sent.IsDemo), ("uncertain", sent.IsUncertain)), cancellationToken: cancellationToken);
 
         return Result.Success(new AdminOtpSentDto
         {

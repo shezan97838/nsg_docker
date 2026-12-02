@@ -302,14 +302,14 @@ public class MobileAuthService : IMobileAuthService
         }
 
         OtpGenerationResult sent = await _otpService.GenerateAndSendAsync(destination, purpose, cancellationToken);
-        if (!sent.Success)
+        if (!sent.Success && !(sent.IsUncertain && sent.ReferenceId.HasValue))
         {
             return Result.Failure<MobileAuthFlowDto>(sent.ErrorCode ?? ApiErrorCodes.OtpSendFailed, sent.ErrorMessage ?? "Failed to send OTP. Please try again.");
         }
 
         await _audit.LogAsync(AuditAction.OtpRequested, DomainConstants.AuditResults.Success, entityType: nameof(OtpRequest),
             entityId: sent.ReferenceId?.ToString(), ipAddress: ipAddress, correlationId: _currentUser.CorrelationId,
-            additionalData: $"{{\"flow\":\"{request.Flow}\",\"demo\":{(sent.IsDemo ? "true" : "false")}}}", cancellationToken: cancellationToken);
+            additionalData: $"{{\"flow\":\"{request.Flow}\",\"demo\":{(sent.IsDemo ? "true" : "false")},\"uncertain\":{(sent.IsUncertain ? "true" : "false")}}}", cancellationToken: cancellationToken);
 
         DateTime expiresAt = sent.ExpiresAtIst ?? Now();
         MobileAuthFlowDto dto = new()
@@ -321,6 +321,7 @@ public class MobileAuthService : IMobileAuthService
             DemoOtpMode = sent.IsDemo
         };
         if (sent.IsDemo) dto.Message = MobileAuthMessages.DemoOtpSent;   // never claim an SMS went out
+        else if (sent.IsUncertain && !string.IsNullOrWhiteSpace(sent.ErrorMessage)) dto.Message = sent.ErrorMessage;
         return Result.Success(dto);
     }
 

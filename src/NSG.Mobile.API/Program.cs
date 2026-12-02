@@ -30,7 +30,7 @@ builder.Host.UseSerilog((context, configuration) =>
         .WriteTo.File("logs/nsg-api-.log", rollingInterval: RollingInterval.Day, retainedFileCountLimit: 30));
 
 // ── Secrets: refuse to start with a missing, placeholder or weak JWT secret or encryption key ──
-NSG.Mobile.Infrastructure.Security.StartupSecretsValidator.EnsureValid(builder.Configuration);
+NSG.Mobile.Infrastructure.Security.StartupSecretsValidator.EnsureValid(builder.Configuration, builder.Environment.EnvironmentName);
 
 // ── OTP mode guard: the fixed demo OTP can never start in Production (or any unapproved environment) ──
 NSG.Mobile.Infrastructure.Security.OtpModeGuard.EnsureAllowed(
@@ -52,7 +52,7 @@ var forwardedHeaders = ForwardedHeadersSetup.Build(
 builder.Services.AddApplication();
 
 // ── Infrastructure Layer DI (DB, JWT, Redis, Repos, Security, External) ──
-builder.Services.AddInfrastructure(builder.Configuration);
+builder.Services.AddInfrastructure(builder.Configuration, builder.Environment);
 
 // ── HTTP Context Accessor (required by CurrentUserService) ──
 builder.Services.AddHttpContextAccessor();

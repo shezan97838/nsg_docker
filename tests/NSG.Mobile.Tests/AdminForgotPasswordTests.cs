@@ -42,6 +42,34 @@ public class AdminForgotPasswordTests
     }
 
     [Fact]
+    public async Task Uncertain_sms_outcome_propagates_ReferenceId_to_caller_and_allows_verification()
+    {
+        var h = new Harness();
+        h.Sms.NextOutcome = SmsSendOutcome.Uncertain;
+
+        var sent = await h.Service.ForgotPasswordSendOtpAsync(
+            new AdminForgotPasswordOtpRequestDto { NsgNumber = Nsg, MobileNumber = Mobile, DateOfBirth = Dob }, "127.0.0.1");
+
+        Assert.True(sent.IsSuccess);
+        Assert.NotNull(sent.Data);
+        Assert.NotEqual(Guid.Empty, sent.Data!.OtpReferenceId);
+        Assert.Single(h.Sms.SentCodes);
+
+        var verified = await h.Service.ForgotPasswordVerifyOtpAsync(
+            new AdminForgotPasswordVerifyOtpRequestDto
+            {
+                NsgNumber = Nsg,
+                MobileNumber = Mobile,
+                DateOfBirth = Dob,
+                OtpReferenceId = sent.Data.OtpReferenceId,
+                OtpCode = h.Sms.SentCodes[0]
+            },
+            "127.0.0.1");
+
+        Assert.True(verified.IsSuccess);
+    }
+
+    [Fact]
     public async Task Identity_mismatch_never_generates_otp_and_returns_generic_not_matched()
     {
         // Missing admin profile
@@ -301,10 +329,13 @@ public class AdminForgotPasswordTests
     private sealed class CapturingSms : INicSmsService
     {
         public List<string> SentCodes { get; } = new();
+        public SmsSendOutcome NextOutcome { get; set; } = SmsSendOutcome.Accepted;
         public Task<SmsSendResult> SendOtpAsync(string mobileNumber, string otpCode, string? templateId = null, CancellationToken cancellationToken = default)
         {
             SentCodes.Add(otpCode);
-            return Task.FromResult(new SmsSendResult(true));
+            return Task.FromResult(NextOutcome == SmsSendOutcome.Accepted
+                ? new SmsSendResult(true)
+                : new SmsSendResult(false, ErrorMessage: "uncertain", Outcome: NextOutcome));
         }
     }
 
@@ -332,6 +363,7 @@ public class AdminForgotPasswordTests
         public Task<T> ExecuteAtomicAsync<T>(string m, OtpPurpose p, Func<CancellationToken, Task<T>> operation, CancellationToken ct = default) => operation(ct);
         public Task AddAsync(OtpRequest o, CancellationToken ct = default) { Requests.Add(o); return Task.CompletedTask; }
         public Task UpdateAsync(OtpRequest o, CancellationToken ct = default) => Task.CompletedTask;
+        public Task DeleteByReferenceIdAsync(Guid referenceId, CancellationToken ct = default) { Requests.RemoveAll(o => o.ReferenceId == referenceId); return Task.CompletedTask; }
     }
 
     private sealed class FakeProfileRepo : IAdminProfileRepository

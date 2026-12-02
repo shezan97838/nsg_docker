@@ -48,16 +48,26 @@ public class RedisOptions
     public string InstanceName { get; set; } = "NSG:";
 }
 
-/// <summary>NIC SMS gateway configuration. Credentials from secure config only.</summary>
+/// <summary>NIC / Government SMS gateway configuration. Credentials must come from secure config only.</summary>
 public class SmsOptions
 {
     public const string SectionName = "Sms";
+    public const string DefaultMessageTemplate = "{OTP} is your OTP to login to NSG Application valid for 10 Mins. Do not share it with anyone.";
 
     public string BaseUrl { get; set; } = string.Empty;
+    public string Username { get; set; } = string.Empty;
+    public string Pin { get; set; } = string.Empty;
     public string ApiKey { get; set; } = string.Empty;
+    public string Signature { get; set; } = string.Empty;
     public string SenderId { get; set; } = string.Empty;
+    public string DltEntityId { get; set; } = string.Empty;
+    public string DltTemplateId { get; set; } = string.Empty;
     public string TemplateId { get; set; } = string.Empty;
-    // TODO: Actual NIC SMS gateway fields TBD
+    public string MessageTemplate { get; set; } = DefaultMessageTemplate;
+    public int TimeoutSeconds { get; set; } = 25;
+
+    public string EffectiveSignature => !string.IsNullOrWhiteSpace(Signature) ? Signature : SenderId;
+    public string EffectiveTemplateId => !string.IsNullOrWhiteSpace(DltTemplateId) ? DltTemplateId : TemplateId;
 }
 
 /// <summary>FCM push notification configuration.</summary>

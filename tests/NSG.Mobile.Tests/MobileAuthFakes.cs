@@ -292,6 +292,7 @@ internal sealed class FakeOtp : IOtpService, IOtpRequestRepository
 
     public Task AddAsync(OtpRequest otpRequest, CancellationToken cancellationToken = default) => throw new NotSupportedException();
     public Task UpdateAsync(OtpRequest otpRequest, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+    public Task DeleteByReferenceIdAsync(Guid referenceId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
 }
 
 internal sealed class FakeHasher : IPasswordHashingService

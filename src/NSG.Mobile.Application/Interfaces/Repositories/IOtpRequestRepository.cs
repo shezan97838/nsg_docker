@@ -18,4 +18,5 @@ public interface IOtpRequestRepository
     Task<T> ExecuteAtomicAsync<T>(string normalizedMobileNumber, OtpPurpose purpose, Func<CancellationToken, Task<T>> operation, CancellationToken cancellationToken = default);
     Task AddAsync(OtpRequest otpRequest, CancellationToken cancellationToken = default);
     Task UpdateAsync(OtpRequest otpRequest, CancellationToken cancellationToken = default);
+    Task DeleteByReferenceIdAsync(Guid referenceId, CancellationToken cancellationToken = default);
 }

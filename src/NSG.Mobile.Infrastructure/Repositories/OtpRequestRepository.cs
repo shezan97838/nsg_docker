@@ -137,4 +137,22 @@ public class OtpRequestRepository : IOtpRequestRepository
         _context.OtpRequests.Update(otpRequest);
         await _context.SaveChangesAsync(cancellationToken);
     }
+
+    public async Task DeleteByReferenceIdAsync(Guid referenceId, CancellationToken cancellationToken = default)
+    {
+        if (_context.Database.IsRelational())
+        {
+            await _context.OtpRequests
+                .Where(o => o.ReferenceId == referenceId)
+                .ExecuteDeleteAsync(cancellationToken);
+            return;
+        }
+
+        OtpRequest? existing = await _context.OtpRequests.FirstOrDefaultAsync(o => o.ReferenceId == referenceId, cancellationToken);
+        if (existing != null)
+        {
+            _context.OtpRequests.Remove(existing);
+            await _context.SaveChangesAsync(cancellationToken);
+        }
+    }
 }

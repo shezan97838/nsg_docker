@@ -160,8 +160,9 @@ public class LinuxReadinessTests
     [InlineData("Server=db;Database=nsg_uat;Uid=u;Pwd=p")]
     [InlineData("")]
     [InlineData(null)]
-    public void Demo_mode_accepts_any_database_by_owner_decision(string? connection)
-        => OtpModeGuard.EnsureDemoDatabase(new OtpOptions { Mode = OtpMode.Demo }, "Production", connection);
+    public void Demo_mode_is_blocked_in_production_regardless_of_database(string? connection)
+        => Assert.Throws<InvalidOperationException>(() =>
+            OtpModeGuard.EnsureDemoDatabase(new OtpOptions { Mode = OtpMode.Demo }, "Production", connection));
 
     [Fact]
     public void Sms_mode_has_no_database_restriction()

@@ -123,6 +123,12 @@ public class UnifiedOtpPolicyTests
 
         public Task UpdateAsync(OtpRequest otpRequest, CancellationToken cancellationToken = default)
             => Task.CompletedTask;
+
+        public Task DeleteByReferenceIdAsync(Guid referenceId, CancellationToken cancellationToken = default)
+        {
+            Requests.RemoveAll(o => o.ReferenceId == referenceId);
+            return Task.CompletedTask;
+        }
     }
 
     private static (OtpService Service, ThreadSafeInMemoryOtpRepo Repo, CapturingSmsService Sms, MutableTimeProvider Clock) CreateHarness(OtpMode mode = OtpMode.Sms)

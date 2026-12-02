@@ -22,7 +22,8 @@ public sealed class StorageProviderSelectionHostTests : IDisposable
     {
         "ConnectionStrings__MySql", "Database__MigrateOnStartup", "Security__DisableAuthorization", "Jwt__Secret", "Encryption__Key",
         "ASPNETCORE_ENVIRONMENT", "Storage__RootPath", "FileStorage__BasePath", "Form16Storage__RootPath", "SalarySlipStorage__RootPath",
-        "R2Storage__ServiceUrl", "R2Storage__BucketName", "R2Storage__AccessKey", "R2Storage__SecretKey"
+        "R2Storage__ServiceUrl", "R2Storage__BucketName", "R2Storage__AccessKey", "R2Storage__SecretKey",
+        "Otp__Mode", "Sms__BaseUrl", "Sms__Username", "Sms__Pin", "Sms__Signature", "Sms__DltEntityId", "Sms__DltTemplateId"
     };
 
     private readonly Dictionary<string, string?> _previous = new();
@@ -38,6 +39,14 @@ public sealed class StorageProviderSelectionHostTests : IDisposable
         Environment.SetEnvironmentVariable("Jwt__Secret", Convert.ToBase64String(RandomNumberGenerator.GetBytes(48)));
         Environment.SetEnvironmentVariable("Encryption__Key", Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)));
         Environment.SetEnvironmentVariable("ASPNETCORE_ENVIRONMENT", "Development");
+        // Satisfy Production startup guards with synthetic test-only values (never real credentials or network calls).
+        Environment.SetEnvironmentVariable("Otp__Mode", "Sms");
+        Environment.SetEnvironmentVariable("Sms__BaseUrl", "https://sms.invalid/test");
+        Environment.SetEnvironmentVariable("Sms__Username", "TEST-USER");
+        Environment.SetEnvironmentVariable("Sms__Pin", "TEST-PIN");
+        Environment.SetEnvironmentVariable("Sms__Signature", "TESTSG");
+        Environment.SetEnvironmentVariable("Sms__DltEntityId", "1000000000000000001");
+        Environment.SetEnvironmentVariable("Sms__DltTemplateId", "1000000000000000002");
         foreach (string legacy in new[] { "FileStorage__BasePath", "Form16Storage__RootPath", "SalarySlipStorage__RootPath", "R2Storage__ServiceUrl", "R2Storage__BucketName", "R2Storage__AccessKey", "R2Storage__SecretKey" })
             Environment.SetEnvironmentVariable(legacy, null);
         Directory.CreateDirectory(_root);
