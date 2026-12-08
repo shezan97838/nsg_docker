@@ -31,7 +31,8 @@ public class DigitalLibraryRepository : IDigitalLibraryRepository
         DigitalLibraryAdminFilter filter, string? fileTypeLabel, int pageNumber, int pageSize, CancellationToken cancellationToken)
     {
         IQueryable<DigitalLibraryItem> query = _context.DigitalLibrary.AsNoTracking();
-        if (!string.IsNullOrEmpty(filter.Search)) query = query.Where(d => d.Description.Contains(filter.Search));
+        if (!string.IsNullOrEmpty(filter.Search))
+            query = query.Where(d => d.Description.Contains(filter.Search) || (d.DescriptionHindi != null && d.DescriptionHindi.Contains(filter.Search)));
         if (filter.IsActive != null) query = query.Where(d => d.IsActive == filter.IsActive.Value);
         if (filter.IsImportant != null) query = query.Where(d => d.IsImportant == filter.IsImportant.Value);
         if (fileTypeLabel != null) query = query.Where(d => d.FileType == fileTypeLabel);

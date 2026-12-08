@@ -12,6 +12,9 @@ public class DigitalLibraryItem
 
     public string Description { get; set; } = string.Empty;
 
+    /// <summary>Optional Hindi (Devanagari) version of the description; null when not provided.</summary>
+    public string? DescriptionHindi { get; set; }
+
     /// <summary>File location relative to the <c>DigitalLibrary</c> storage folder (<c>yyyy/MM/{guid}.pdf</c>). Never an absolute path; never returned to clients.</summary>
     public string FilePath { get; set; } = string.Empty;
 

@@ -122,7 +122,7 @@ public class DigitalLibraryAdminService : IDigitalLibraryAdminService
     {
         if (!_currentUser.TryGetAdminActor(out AdminActor actor)) return Result.Failure<DigitalLibraryAdminDto>(ApiErrorCodes.Unauthorized, UnauthorizedMessage);
 
-        string? invalid = ValidateDescription(request.Description);
+        string? invalid = ValidateDescription(request.Description) ?? ValidateDescriptionHindi(request.DescriptionHindi);
         if (invalid != null) return Result.Failure<DigitalLibraryAdminDto>(ApiErrorCodes.ValidationFailed, invalid);
         if (request.File == null || request.File.Length == 0)
             return Result.Failure<DigitalLibraryAdminDto>(ApiErrorCodes.ValidationFailed, "file is required.");
@@ -140,6 +140,7 @@ public class DigitalLibraryAdminService : IDigitalLibraryAdminService
         DigitalLibraryItem item = new()
         {
             Description = request.Description!.Trim(),
+            DescriptionHindi = NormalizeOptional(request.DescriptionHindi),
             FilePath = file.RelativePath,
             FileType = DigitalLibraryRules.Label(type.Value),
             IsImportant = request.IsImportant ?? false,
@@ -159,7 +160,7 @@ public class DigitalLibraryAdminService : IDigitalLibraryAdminService
         if (!_currentUser.TryGetAdminActor(out AdminActor actor)) return Result.Failure<DigitalLibraryAdminDto>(ApiErrorCodes.Unauthorized, UnauthorizedMessage);
         if (id < 1) return Result.Failure<DigitalLibraryAdminDto>(ApiErrorCodes.ValidationFailed, "id must be 1 or greater.");
 
-        string? invalid = ValidateDescription(request.Description);
+        string? invalid = ValidateDescription(request.Description) ?? ValidateDescriptionHindi(request.DescriptionHindi);
         if (invalid != null) return Result.Failure<DigitalLibraryAdminDto>(ApiErrorCodes.ValidationFailed, invalid);
         if (request.IsImportant == null) return Result.Failure<DigitalLibraryAdminDto>(ApiErrorCodes.ValidationFailed, "isImportant is required.");
 
@@ -194,6 +195,7 @@ public class DigitalLibraryAdminService : IDigitalLibraryAdminService
             }
 
             item.Description = request.Description!.Trim();
+            item.DescriptionHindi = NormalizeOptional(request.DescriptionHindi);
             item.IsImportant = request.IsImportant.Value;
             item.UpdatedAtIst = IndianStandardTime.Now;
             item.UpdatedBy = actor.Id;
@@ -241,6 +243,17 @@ public class DigitalLibraryAdminService : IDigitalLibraryAdminService
             return $"description must be at most {DigitalLibraryRules.DescriptionMaxLength} characters.";
         return null;
     }
+
+    private static string? ValidateDescriptionHindi(string? descriptionHindi)
+    {
+        if (string.IsNullOrWhiteSpace(descriptionHindi)) return null;
+        if (descriptionHindi.Trim().Length > DigitalLibraryRules.DescriptionMaxLength)
+            return $"descriptionHindi must be at most {DigitalLibraryRules.DescriptionMaxLength} characters.";
+        return null;
+    }
+
+    private static string? NormalizeOptional(string? value)
+        => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 
     private async Task<Result<IDigitalLibraryStagedFile>> StageSafelyAsync(DigitalLibraryFileType type, DigitalLibraryUploadFile upload, CancellationToken cancellationToken)
     {

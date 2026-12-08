@@ -19,6 +19,7 @@ public class DigitalLibraryConfiguration : IEntityTypeConfiguration<DigitalLibra
         builder.Property(d => d.Id).HasColumnType("bigint").ValueGeneratedOnAdd();
 
         builder.Property(d => d.Description).IsRequired().HasMaxLength(1000);
+        builder.Property(d => d.DescriptionHindi).HasMaxLength(1000);
         builder.Property(d => d.FilePath).IsRequired().HasMaxLength(500);
         builder.Property(d => d.FileType).IsRequired().HasMaxLength(10);
         builder.Property(d => d.IsImportant).IsRequired().HasDefaultValue(false);

@@ -97,7 +97,7 @@ public class DigitalLibraryAdminController : ControllerBase
         await using Stream? stream = form.File?.OpenReadStream();
         DigitalLibraryUploadFile? file = form.File == null || stream == null ? null : new DigitalLibraryUploadFile(stream, form.File.FileName, form.File.Length);
 
-        Result<DigitalLibraryAdminDto> result = await _service.CreateAsync(new DigitalLibraryCreateRequest(form.Description, form.IsImportant, file), cancellationToken);
+        Result<DigitalLibraryAdminDto> result = await _service.CreateAsync(new DigitalLibraryCreateRequest(form.Description, form.IsImportant, file, form.DescriptionHindi), cancellationToken);
         if (!result.IsSuccess) return Problem(result);
 
         return CreatedAtRoute("GetDigitalLibraryRecord", new { id = result.Data!.Id },
@@ -124,7 +124,7 @@ public class DigitalLibraryAdminController : ControllerBase
         await using Stream? stream = form.File?.OpenReadStream();
         DigitalLibraryUploadFile? file = form.File == null || stream == null ? null : new DigitalLibraryUploadFile(stream, form.File.FileName, form.File.Length);
 
-        Result<DigitalLibraryAdminDto> result = await _service.UpdateAsync(id, new DigitalLibraryUpdateRequest(form.Description, form.IsImportant, file), cancellationToken);
+        Result<DigitalLibraryAdminDto> result = await _service.UpdateAsync(id, new DigitalLibraryUpdateRequest(form.Description, form.IsImportant, file, form.DescriptionHindi), cancellationToken);
         return result.IsSuccess
             ? Ok(new ApiResponse<DigitalLibraryAdminDto>(true, DigitalLibraryRules.UpdatedMessage, result.Data))
             : Problem(result);
@@ -159,6 +159,9 @@ public class DigitalLibraryCreateForm
     /// <summary>Required, at most 1000 characters.</summary>
     public string? Description { get; set; }
 
+    /// <summary>Optional Hindi (Devanagari) version of the description, at most 1000 characters.</summary>
+    public string? DescriptionHindi { get; set; }
+
     /// <summary>Optional, default false.</summary>
     public bool? IsImportant { get; set; }
 
@@ -171,6 +174,9 @@ public class DigitalLibraryUpdateForm
 {
     /// <summary>Required, at most 1000 characters.</summary>
     public string? Description { get; set; }
+
+    /// <summary>Optional Hindi (Devanagari) version of the description, at most 1000 characters.</summary>
+    public string? DescriptionHindi { get; set; }
 
     /// <summary>Required.</summary>
     public bool? IsImportant { get; set; }

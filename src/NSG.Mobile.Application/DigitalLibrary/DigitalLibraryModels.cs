@@ -87,10 +87,10 @@ public static class DigitalLibraryRules
 public sealed record DigitalLibraryUploadFile(Stream Content, string FileName, long Length);
 
 /// <summary>Create request. <see cref="IsImportant"/> defaults to false.</summary>
-public sealed record DigitalLibraryCreateRequest(string? Description, bool? IsImportant, DigitalLibraryUploadFile? File);
+public sealed record DigitalLibraryCreateRequest(string? Description, bool? IsImportant, DigitalLibraryUploadFile? File, string? DescriptionHindi = null);
 
 /// <summary>Update request. <see cref="IsImportant"/> is required; <see cref="File"/> is optional (the existing file is kept without it).</summary>
-public sealed record DigitalLibraryUpdateRequest(string? Description, bool? IsImportant, DigitalLibraryUploadFile? File);
+public sealed record DigitalLibraryUpdateRequest(string? Description, bool? IsImportant, DigitalLibraryUploadFile? File, string? DescriptionHindi = null);
 
 /// <summary>Admin listing filters. All optional.</summary>
 public sealed record DigitalLibraryAdminFilter(string? Search, bool? IsActive, bool? IsImportant, string? FileType);
@@ -100,6 +100,7 @@ public sealed class DigitalLibraryAdminDto
 {
     public long Id { get; set; }
     public string Description { get; set; } = string.Empty;
+    public string? DescriptionHindi { get; set; }
     public string FileType { get; set; } = string.Empty;
     public string FileUrl { get; set; } = string.Empty;
     public bool IsImportant { get; set; }
@@ -115,6 +116,7 @@ public sealed class DigitalLibraryMobileDto
 {
     public long Id { get; set; }
     public string Description { get; set; } = string.Empty;
+    public string? DescriptionHindi { get; set; }
     public bool IsImportant { get; set; }
     public string FileType { get; set; } = string.Empty;
     public string FileUrl { get; set; } = string.Empty;
@@ -130,6 +132,7 @@ internal static class DigitalLibraryMapping
     {
         Id = i.Id,
         Description = i.Description,
+        DescriptionHindi = i.DescriptionHindi,
         FileType = i.FileType,
         FileUrl = DigitalLibraryRules.AdminFilePath(i.Id),
         IsImportant = i.IsImportant,
@@ -144,6 +147,7 @@ internal static class DigitalLibraryMapping
     {
         Id = i.Id,
         Description = i.Description,
+        DescriptionHindi = i.DescriptionHindi,
         IsImportant = i.IsImportant,
         FileType = i.FileType,
         FileUrl = DigitalLibraryRules.MobileFilePath(i.Id),

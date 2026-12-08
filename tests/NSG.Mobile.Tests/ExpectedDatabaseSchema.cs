@@ -237,6 +237,7 @@ internal static class ExpectedDatabaseSchema
         {
             "id|bigint|NOT NULL",
             "description|varchar(1000)|NOT NULL",
+            "description_hindi|varchar(1000)|NULL",
             "file_path|varchar(500)|NOT NULL",
             "file_type|varchar(10)|NOT NULL",
             "is_important|tinyint(1)|NOT NULL",

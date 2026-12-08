@@ -775,6 +775,11 @@ namespace NSG.Mobile.Infrastructure.Migrations
                         .HasColumnType("varchar(1000)")
                         .HasColumnName("description");
 
+                    b.Property<string>("DescriptionHindi")
+                        .HasMaxLength(1000)
+                        .HasColumnType("varchar(1000)")
+                        .HasColumnName("description_hindi");
+
                     b.Property<string>("FilePath")
                         .IsRequired()
                         .HasMaxLength(500)

@@ -44,7 +44,7 @@ internal sealed class DigitalLibraryFakeRepository : IDigitalLibraryRepository
     // The real repository returns detached copies for reads; the fake does the same so a failed save does not leak edits into "the database".
     private static DigitalLibraryItem Copy(DigitalLibraryItem i) => new()
     {
-        Id = i.Id, Description = i.Description, FilePath = i.FilePath, FileType = i.FileType, IsImportant = i.IsImportant, IsActive = i.IsActive,
+        Id = i.Id, Description = i.Description, DescriptionHindi = i.DescriptionHindi, FilePath = i.FilePath, FileType = i.FileType, IsImportant = i.IsImportant, IsActive = i.IsActive,
         CreatedAtIst = i.CreatedAtIst, CreatedBy = i.CreatedBy, UpdatedAtIst = i.UpdatedAtIst, UpdatedBy = i.UpdatedBy
     };
 
@@ -73,7 +73,9 @@ internal sealed class DigitalLibraryFakeRepository : IDigitalLibraryRepository
     public Task<(IReadOnlyList<DigitalLibraryItem> Items, int TotalCount)> GetAdminPagedAsync(DigitalLibraryAdminFilter filter, string? fileTypeLabel, int pageNumber, int pageSize, CancellationToken cancellationToken)
     {
         List<DigitalLibraryItem> all = Newest(Rows
-            .Where(r => filter.Search == null || r.Description.Contains(filter.Search, StringComparison.OrdinalIgnoreCase))
+            .Where(r => filter.Search == null
+                || r.Description.Contains(filter.Search, StringComparison.OrdinalIgnoreCase)
+                || (r.DescriptionHindi != null && r.DescriptionHindi.Contains(filter.Search, StringComparison.OrdinalIgnoreCase)))
             .Where(r => filter.IsActive == null || r.IsActive == filter.IsActive)
             .Where(r => filter.IsImportant == null || r.IsImportant == filter.IsImportant)
             .Where(r => fileTypeLabel == null || r.FileType == fileTypeLabel));
@@ -131,8 +133,8 @@ public class DigitalLibraryTests : IDisposable
 
     private static IFormFile Pdf(string marker = "pdf") => Upload("circular.pdf", PdfHead, marker);
 
-    private static DigitalLibraryCreateForm CreateForm(string? description = "Circular", bool? important = null, IFormFile? file = null)
-        => new() { Description = description, IsImportant = important, File = file };
+    private static DigitalLibraryCreateForm CreateForm(string? description = "Circular", bool? important = null, IFormFile? file = null, string? descriptionHindi = null)
+        => new() { Description = description, DescriptionHindi = descriptionHindi, IsImportant = important, File = file };
 
     private string DiskFolder => Path.Combine(_root, "DigitalLibrary");
     private string Abs(string relative) => Path.Combine(DiskFolder, relative.Replace('/', Path.DirectorySeparatorChar));
@@ -647,5 +649,142 @@ public class DigitalLibraryTests : IDisposable
     {
         Assert.Equal(Path.Combine(Path.GetFullPath(_root), "DigitalLibrary"), TestStorage.Central(_root).ModuleRoot(NSG.Mobile.Infrastructure.Services.Storage.StorageModule.DigitalLibrary));
         Assert.DoesNotContain(typeof(DigitalLibrarySettings).GetProperties(), p => p.Name.Contains("Root", StringComparison.OrdinalIgnoreCase));
+    }
+
+    // ── Hindi description ──
+
+    [Fact]
+    public async Task Post_WithValidHindiDescription_PersistsAndReturnsItInAdminAndMobile()
+    {
+        const string hindi = "एनएसजी डिजिटल लाइब्रेरी परिपत्र 2026।";
+        DigitalLibraryAdminDto created = Data<DigitalLibraryAdminDto>(
+            await _admin.Create(CreateForm("Circular 2026", true, Pdf(), $"  {hindi}  "), CancellationToken.None), 201);
+
+        Assert.Equal(hindi, created.DescriptionHindi);
+        Assert.Equal(hindi, _repo.Rows.Single().DescriptionHindi);
+
+        PaginatedResponse<DigitalLibraryMobileDto> mobile = Data<PaginatedResponse<DigitalLibraryMobileDto>>(
+            await _mobile.GetAll(1, 20, null, CancellationToken.None));
+        Assert.Equal(hindi, Assert.Single(mobile.Items).DescriptionHindi);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   \t\r\n  ")]
+    public async Task Post_WithNullEmptyOrWhitespaceHindiDescription_NormalizesToNull(string? hindi)
+    {
+        DigitalLibraryAdminDto created = Data<DigitalLibraryAdminDto>(
+            await _admin.Create(CreateForm("Circular", false, Pdf(), hindi), CancellationToken.None), 201);
+
+        Assert.Null(created.DescriptionHindi);
+        Assert.Null(_repo.Rows.Single().DescriptionHindi);
+    }
+
+    [Fact]
+    public async Task Post_WithMixedHindiEnglishNumbersAndNewlines_PreservesContent()
+    {
+        const string mixed = "NSG परिपत्र No. 42\nद्वितीय पंक्ति - 2026";
+        DigitalLibraryAdminDto created = Data<DigitalLibraryAdminDto>(
+            await _admin.Create(CreateForm("Mixed", false, Pdf(), mixed), CancellationToken.None), 201);
+
+        Assert.Equal(mixed, created.DescriptionHindi);
+    }
+
+    [Fact]
+    public async Task Post_WithHindiDescriptionOverMaxLength_Returns400AndLeavesNoFile()
+    {
+        string tooLong = new('अ', DigitalLibraryRules.DescriptionMaxLength + 1);
+        Problem(await _admin.Create(CreateForm("Valid English", false, Pdf(), tooLong), CancellationToken.None), 400);
+
+        Assert.Empty(_repo.Rows);
+        Assert.Empty(AllFiles());
+    }
+
+    [Fact]
+    public async Task Put_UpdatesSetsClearsAndValidatesHindiDescription_WithoutChangingEnglishOrFile()
+    {
+        DigitalLibraryAdminDto created = await CreateOk("Original English", important: true);
+        string originalPath = _repo.Rows.Single().FilePath;
+        const string hindi1 = "प्रथम हिंदी विवरण";
+        const string hindi2 = "द्वितीय हिंदी विवरण";
+
+        // Set Hindi description
+        DigitalLibraryAdminDto setHindi = Data<DigitalLibraryAdminDto>(
+            await _admin.Update(created.Id, new DigitalLibraryUpdateForm
+            {
+                Description = "Original English",
+                DescriptionHindi = hindi1,
+                IsImportant = true
+            }, CancellationToken.None));
+        Assert.Equal(hindi1, setHindi.DescriptionHindi);
+        Assert.Equal("Original English", setHindi.Description);
+        Assert.Equal(originalPath, _repo.Rows.Single().FilePath);
+
+        // Update Hindi description to a new value
+        DigitalLibraryAdminDto updatedHindi = Data<DigitalLibraryAdminDto>(
+            await _admin.Update(created.Id, new DigitalLibraryUpdateForm
+            {
+                Description = "Original English",
+                DescriptionHindi = $"  {hindi2}  ",
+                IsImportant = true
+            }, CancellationToken.None));
+        Assert.Equal(hindi2, updatedHindi.DescriptionHindi);
+
+        // Clear with null
+        DigitalLibraryAdminDto clearedNull = Data<DigitalLibraryAdminDto>(
+            await _admin.Update(created.Id, new DigitalLibraryUpdateForm
+            {
+                Description = "Original English",
+                DescriptionHindi = null,
+                IsImportant = true
+            }, CancellationToken.None));
+        Assert.Null(clearedNull.DescriptionHindi);
+
+        // Set again, then clear with whitespace
+        await _admin.Update(created.Id, new DigitalLibraryUpdateForm
+        {
+            Description = "Original English",
+            DescriptionHindi = hindi1,
+            IsImportant = true
+        }, CancellationToken.None);
+        DigitalLibraryAdminDto clearedWhitespace = Data<DigitalLibraryAdminDto>(
+            await _admin.Update(created.Id, new DigitalLibraryUpdateForm
+            {
+                Description = "Original English",
+                DescriptionHindi = "   ",
+                IsImportant = true
+            }, CancellationToken.None));
+        Assert.Null(clearedWhitespace.DescriptionHindi);
+
+        // Reject > 1000 chars and preserve existing state
+        await _admin.Update(created.Id, new DigitalLibraryUpdateForm
+        {
+            Description = "Original English",
+            DescriptionHindi = hindi2,
+            IsImportant = true
+        }, CancellationToken.None);
+        string tooLong = new('क', DigitalLibraryRules.DescriptionMaxLength + 1);
+        Problem(await _admin.Update(created.Id, new DigitalLibraryUpdateForm
+        {
+            Description = "Original English",
+            DescriptionHindi = tooLong,
+            IsImportant = true
+        }, CancellationToken.None), 400);
+        Assert.Equal(hindi2, _repo.Rows.Single().DescriptionHindi);
+        Assert.Equal("Original English", _repo.Rows.Single().Description);
+    }
+
+    [Fact]
+    public async Task AdminList_SearchMatchesHindiDescription()
+    {
+        const string hindi = "सुरक्षा नियम पुस्तिका";
+        await _admin.Create(CreateForm("Safety Manual", false, Pdf("a"), hindi), CancellationToken.None);
+        await _admin.Create(CreateForm("Other Notice", false, Pdf("b"), null), CancellationToken.None);
+
+        PaginatedResponse<DigitalLibraryAdminDto> found = Data<PaginatedResponse<DigitalLibraryAdminDto>>(
+            await _admin.GetAll(search: "पुस्तिका", cancellationToken: CancellationToken.None));
+        Assert.Single(found.Items);
+        Assert.Equal(hindi, found.Items[0].DescriptionHindi);
     }
 }

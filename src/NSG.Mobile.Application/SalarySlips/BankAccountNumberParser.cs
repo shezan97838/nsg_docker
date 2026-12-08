@@ -12,9 +12,15 @@ public static class BankAccountNumberParser
     public const int MaxDigits = 25;
 
     // "Bank A/c No", tolerant of spacing, case and a trailing dot ("Bank A/C No."), followed by an optional ":" or "-" and the digits.
+    //private static readonly Regex Pattern = new(
+    //    @"Bank\s*A\s*/\s*C\.?\s*No\.?\s*[:\-]?\s*(\d+)",
+    //    RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled, TimeSpan.FromSeconds(2));
+
+
     private static readonly Regex Pattern = new(
-        @"Bank\s*A\s*/\s*C\.?\s*No\.?\s*[:\-]?\s*(\d+)",
-        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled, TimeSpan.FromSeconds(2));
+    @"\bBank\s*A\s*/\s*C\.?\s*(?:No\.?)?\s*[:\-]?\s*(\d+)",
+    RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled,
+    TimeSpan.FromSeconds(2));
 
     public static (string? AccountNumber, SalarySlipPageIssue Issue) Parse(string? pageText)
     {
